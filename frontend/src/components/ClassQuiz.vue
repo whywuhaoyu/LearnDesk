@@ -3,8 +3,8 @@ import {computed,onUnmounted,reactive,ref} from 'vue'
 import {ArrowLeft,ArrowRight,BookmarkCheck,BookmarkPlus,CheckCircle2,ChevronLeft,ChevronRight,Eye,RotateCcw} from 'lucide-vue-next'
 import {kinds,type Answer,type Question} from '../types'
 import {time,type Attempt,type Detail,type LessonState} from '../course'
-const props=defineProps<{detail:Detail;question?:string;compact?:boolean;save:(path:string,changes:Record<string,unknown>)=>Promise<LessonState>}>()
-const emit=defineEmits<{back:[attempt?:Attempt];message:[s:string];expand:[]}>()
+const props=defineProps<{detail:Detail;question?:string;compact?:boolean;expand?:()=>Promise<void>;save:(path:string,changes:Record<string,unknown>)=>Promise<LessonState>}>()
+const emit=defineEmits<{back:[attempt?:Attempt];message:[s:string]}>()
 const keys=computed(()=>Object.keys(props.detail.questions))
 const key=ref([props.question,props.detail.record.cursor].find(k=>k&&keys.value.includes(k))||keys.value[0]||'')
 const index=computed(()=>keys.value.indexOf(key.value))
@@ -85,7 +85,7 @@ defineExpose({flush})
       <div class="quiz-top">
         <div class="row between wrap">
           <small>随堂练习　·　第 {{index+1}} / {{keys.length}} 题　{{kinds[q.question_type]}}</small>
-          <button v-if="compact" class="link" @click="run(async()=>{await flush();emit('expand')})">展开作答<ArrowRight/></button>
+          <button v-if="compact&&expand" class="link" :disabled="busy" @click="run(expand)">展开作答<ArrowRight/></button>
           <div v-else-if="keys.length>1" class="row"><button class="plain" :disabled="index<1||busy" @click="run(()=>step(-1))"><ChevronLeft/>上一题</button><button class="plain" :disabled="index>=keys.length-1||busy" @click="run(()=>step(1))">下一题<ChevronRight/></button></div>
         </div>
         <h1>{{q.title}}</h1>

@@ -114,9 +114,25 @@ async function test() {
     assert.equal(saved.notes[0].seconds, 42)
     assert.equal(saved.notes[0].page, 19)
     assert.equal(saved.note_draft, '')
-    await click('练习')
-    await click('展开作答')
-    await field('你的回答').fill('只知道屏幕没有亮，故障原因还缺少证据。')
+    // 保持进度请求未完成，重现刚点展开时仍能编辑即将卸载的侧栏。
+    let resumeProgress
+    const progressGate = new Promise(resolve => { resumeProgress = resolve })
+    const slowTab = async route => {
+      if (route.request().postDataJSON().tab === 'quiz') await progressGate
+      await route.continue()
+    }
+    await page.route('**/api/lessons/progress', slowTab)
+    try {
+      await click('练习')
+      await click('展开作答')
+      assert(await field('你的回答').isDisabled())
+    } finally {
+      resumeProgress()
+    }
+    const reply = '只知道屏幕没有亮，故障原因还缺少证据。'
+    await field('你的回答').fill(reply)
+    await page.unroute('**/api/lessons/progress', slowTab)
+    assert.equal(await page.locator('.quiz-room:not(.mini) textarea').inputValue(), reply)
     await click('提交答案')
     await click('基本懂')
     await button('已加入复习').waitFor()

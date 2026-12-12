@@ -492,7 +492,7 @@ defineExpose({flush,hideSources})
               <div v-if="suggestion" class="quote stack"><p class="explanation">{{suggestion}}</p><button @click="attachReply">摘到笔记草稿</button></div>
             </div>
             <ClassQuiz v-if="mode==='class'&&tab==='quiz'&&questions" ref="quiz" compact :detail="detail" :question="question" :save="save"
-              @expand="action(()=>show('quiz',true))" @back="a=>action(()=>returnFromTask(a))" @message="v=>emit('message',v)"/>
+              :expand="()=>show('quiz',true)" @back="a=>action(()=>returnFromTask(a))" @message="v=>emit('message',v)"/>
           </aside>
           <div v-if="options||catalog" class="ui scrim" @click.self="options=false;catalog=false">
             <aside class="drawer stack" :class="{left:catalog}">
