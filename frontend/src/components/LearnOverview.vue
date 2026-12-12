@@ -48,14 +48,19 @@ const resumeTitle=computed(()=>{
   if(lesson.value.lab&&r.lab&&!r.lab.completed)return '继续实验'
   return '继续学习'
 })
-function start(c:Course,l?:Lesson,tab?:Tool,bookmark=false){
+function start(c:Course,l?:Lesson,tab?:Tool){
   if(!l)return
   const r=position(props.data,c,l)
   if(!tab&&r) {
     const draft=Object.entries(r.practice).find(([,v])=>v.answer&&!v.submitted)
     if(draft){emit('open',{...entry(c,l,'quiz'),question:draft[0]});return}
   }
-  emit('open',{...entry(c,l,tab),bookmark})
+  emit('open',entry(c,l,tab))
+}
+function openResource(resource:string, target?:'bookmark'|'suggested'){
+  if(!lesson.value)return
+  emit('open',{...entry(course.value,lesson.value,'guide'),resource,
+    bookmark:target==='bookmark',suggested:target==='suggested'})
 }
 function resume(){
   if(props.data.exam)emit('exam',props.data.exam.bank_id)
@@ -154,15 +159,15 @@ function resume(){
       <section>
         <h3>本节资料</h3>
         <small v-if="catalog">{{lesson.title}}</small>
-        <button v-if="guide" class="plain" @click="start(course,lesson,'guide')"><FileText/><span>{{guide.kind==='pdf'?'讲义建议读第 '+(guide.page||1)+' 页':guide.title}}</span></button>
-        <button v-if="bookmark" class="plain" @click="start(course,lesson,'guide',true)"><Bookmark class="accent"/>个人书签 第 {{bookmark}} 页</button>
+        <button v-if="guide" class="plain" @click="openResource(guide.id,'suggested')"><FileText/><span>{{guide.kind==='pdf'?'讲义建议读第 '+(guide.page||1)+' 页':guide.title}}</span></button>
+        <button v-if="bookmark&&guide" class="plain" @click="openResource(guide.id,'bookmark')"><Bookmark class="accent"/>个人书签 第 {{bookmark}} 页</button>
         <button class="plain" @click="start(course,lesson,'notes')"><NotebookPen/>本节笔记（{{row?.notes.length||0}} 条）</button>
         <button v-if="lesson.questions.length||lesson.bank_ids.length||lesson.question_ids.length" class="plain" @click="start(course,lesson,'quiz')"><BookOpen/>随堂练习</button>
         <button v-if="lesson.lab" class="plain" @click="start(course,lesson,'lab')"><Check/>实验记录</button>
       </section>
       <section v-if="catalog&&lesson.resources.length>1">
         <h3>资料条目</h3>
-        <button v-for="r in lesson.resources" :key="r.id" class="plain" @click="start(course,lesson,'guide')"><component :is="r.kind==='video'?Play:FileText"/><span>{{r.title}}</span></button>
+        <button v-for="r in lesson.resources" :key="r.id" class="plain" @click="openResource(r.id)"><component :is="r.kind==='video'?Play:FileText"/><span>{{r.title}}</span></button>
       </section>
       <section v-if="!catalog">
         <h3>待复习</h3>

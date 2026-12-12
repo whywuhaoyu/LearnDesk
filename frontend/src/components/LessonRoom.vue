@@ -130,14 +130,15 @@ async function chooseSource(id:string,initial=false){
   lastMedia=seconds.value;manual.value=time(seconds.value)
   if(!initial)await progress({resource_id:target.id,seconds:seconds.value})
 }
-async function chooseHandout(id:string,preferBookmark=false){
+async function chooseHandout(id:string,preferBookmark=false,suggested=false){
   const target=materials.value.find(r=>r.id===id)
   if(!target)return
   if(material.value){await savePlace();await webGuide.value?.hideNative()}
   const token=++version
   material.value=target;guideError.value='';article.value=''
   const k=key(target)
-  page.value=(preferBookmark?record.value.bookmarks[k]:null)||record.value.pages?.[k]||record.value.bookmarks[k]||target.page||1
+  page.value=suggested&&target.kind==='pdf'?(target.page||1):
+    (preferBookmark?record.value.bookmarks[k]:null)||record.value.pages?.[k]||record.value.bookmarks[k]||target.page||1
   lastPage=page.value
   if(target.file&&target.kind==='article'){
     const response=await fetch(fileUrl(target))
@@ -309,15 +310,16 @@ async function initialize(){
   if(!alive)return
   detail.value=d
   const previous=d.record.revision?d.record.tab:undefined
-  const video=videos.value.find(x=>key(x)===record.value.source)||videos.value.find(x=>x.primary)||videos.value[0]
+  const video=videos.value.find(x=>x.id===props.point.resource)||videos.value.find(x=>key(x)===record.value.source)||videos.value.find(x=>x.primary)||videos.value[0]
   if(video)await chooseSource(video.id,true)
-  const guide=materials.value.find(r=>key(r)===record.value.handout)||materials.value.find(x=>x.kind==='pdf')||materials.value[0]
-  if(guide)await chooseHandout(guide.id,props.point.bookmark)
+  const requested=materials.value.find(r=>r.id===props.point.resource)
+  const guide=requested||materials.value.find(r=>key(r)===record.value.handout)||materials.value.find(x=>x.kind==='pdf')||materials.value[0]
+  if(guide)await chooseHandout(guide.id,props.point.bookmark,props.point.suggested)
   body.value=record.value.note_draft||''
   const preferred=props.point.tab||(previous&&previous!=='outline'?previous:lesson.value.lab?'lab':'guide')
   const next=preferred==='quiz'&&!questions.value||preferred==='lab'&&!lesson.value.lab?'guide':preferred
   await show(next,next==='quiz',true)
-  if(compact.value&&videos.value.length&&next==='guide'&&!props.point.bookmark)panel.value=false
+  if(compact.value&&videos.value.length&&next==='guide'&&!requested&&!props.point.bookmark)panel.value=false
   const note=record.value.notes.find(n=>n.id===props.point.note)
   if(note)await restoreNote(note)
   interval=setInterval(()=>{if(alive&&detail.value&&mode.value==='class')void action(savePlace)},5500)

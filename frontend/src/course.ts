@@ -18,7 +18,7 @@ export interface Lesson {
 export interface Unit {id:string;title:string;stage:string;lessons:Lesson[]}
 export interface Course {id:string;title:string;subject:string;subject_id:string;author:string;version:number;template:Template;units:Unit[];archived:boolean;revision:number}
 export interface Target {course_id:string;lesson_id:string}
-export interface Point extends Target {tab?:Tool;question?:string;note?:string;bookmark?:boolean;review?:boolean}
+export interface Point extends Target {tab?:Tool;resource?:string;suggested?:boolean;question?:string;note?:string;bookmark?:boolean;review?:boolean}
 export interface LessonNote {
   id:string;body:string;resource_id:string;resource_id_key:string;handout_id:string;handout_id_key:string
   seconds:number;page:number;updated_at:string
