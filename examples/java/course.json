@@ -1,0 +1,511 @@
+{
+  "id": "open-java",
+  "subject": "Java",
+  "title": "Java 技术实战",
+  "author": "知习",
+  "version": 1,
+  "template": "practice",
+  "units": [
+    {
+      "id": "java-unit-1",
+      "stage": "",
+      "title": "接口设计与验证",
+      "lessons": [
+        {
+          "id": "java-01",
+          "title": "搭建最小 Spring Boot 示例",
+          "minutes": 30,
+          "goal": "让仓库登记服务响应第一条请求",
+          "guide": "服务启动以后，判断请求有没有真正进入预期控制器。",
+          "example": "GET /api/ping",
+          "action": "用 Initializr 创建包含 Spring Web 的项目，把控制器放在启动类所在包或子包。启动后访问 /api/ping 和 /api/missing。",
+          "check": "记录两个状态码和第一个响应体，检查缺失路径返回 404。",
+          "code": "@RestController\nclass PingController {\n    @GetMapping(\"/api/ping\")\n    Map<String, String> ping() {\n        return Map.of(\"status\", \"ready\");\n    }\n}",
+          "lab": true,
+          "hints": [
+            "把输入、期望和实际表现分列记录。",
+            "只能证明进程对某个路径响应。至少要把请求发到登记接口，核对方法、状态码和响应体。"
+          ],
+          "prerequisite": "Java 17 或更高版本。示例展示关键片段，在自己的练习项目中补齐依赖与上下文。",
+          "questions": [
+            {
+              "id": "ticket-1",
+              "title": "能访问应用根路径就证明登记接口可用吗？",
+              "reference": "只能证明进程对某个路径响应。至少要把请求发到登记接口，核对方法、状态码和响应体。",
+              "tags": [
+                "接口设计与验证"
+              ]
+            }
+          ],
+          "resources": [
+            {
+              "id": "reference",
+              "kind": "article",
+              "url": "https://spring.io/guides/gs/rest-service/",
+              "title": "Spring · 创建 REST 服务",
+              "author": "Spring",
+              "access": "官方文档 · 联网访问"
+            }
+          ]
+        },
+        {
+          "id": "java-02",
+          "title": "请求、响应与参数校验",
+          "minutes": 30,
+          "goal": "用请求对象表达必填、非空与正数三个约束",
+          "guide": "请求字段为 skuCode、batchId、quantity。数量必须大于 0。客户端可能传入空白字符串。",
+          "example": "POST /api/inventory/register",
+          "action": "加入 Validation 依赖。准备一条合法请求，随后依次把批次改为空格、把数量改为 0、把数量删掉。",
+          "check": "合法请求生成流水号，其余三条均在写入之前被拒绝。",
+          "code": "record Registration(@NotBlank String skuCode,\n                    @NotBlank String batchId,\n                    @NotNull @Positive Integer quantity) {}\n\n@PostMapping(\"/api/inventory/register\")\nReceipt register(@Valid @RequestBody Registration input) {\n    return service.register(input);\n}",
+          "lab": true,
+          "hints": [
+            "把输入、期望和实际表现分列记录。",
+            "该约束用于比较数值大小。要禁止空值，给包装类型同时加 @NotNull。"
+          ],
+          "prerequisite": "Java 17 或更高版本。示例展示关键片段，在自己的练习项目中补齐依赖与上下文。",
+          "questions": [
+            {
+              "id": "ticket-2",
+              "title": "仅添加 @Positive 能否同时禁止空值？",
+              "reference": "该约束用于比较数值大小。要禁止空值，给包装类型同时加 @NotNull。",
+              "tags": [
+                "接口设计与验证"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "java-03",
+          "title": "从响应找出缺失的参数",
+          "minutes": 30,
+          "goal": "区分参数错误、权限不足和业务规则冲突",
+          "guide": "约定 skuCode、batchId、quantity 三个必填字段。模拟工单 INC-0418 返回 HTTP 400 和 MISSING_REQUIRED_PARAMETER，响应提示 Required field batchId is missing。",
+          "example": "POST /api/v1/inventory/register",
+          "action": "逐字段比对请求和接口说明，先填入缺失的字段名。补齐批次 B-0512 后，分别对照模拟的 403 和 409 响应，写出区别。",
+          "check": "缺失字段为 batchId。403 要检查调用者是否具有登记权限，409 要根据业务码判断是否重复登记。",
+          "code": "var body = \"\"\"\n    {\n      \"skuCode\": \"SKU-88421\",\n      \"quantity\": 120\n    }\n    \"\"\";\nvar request = HttpRequest.newBuilder(uri)\n    .header(\"Content-Type\", \"application/json\")\n    .POST(HttpRequest.BodyPublishers.ofString(body))\n    .build();",
+          "lab": true,
+          "hints": [
+            "把输入、期望和实际表现分列记录。",
+            "先读取错误码和字段信息。本例明确指出缺少 batchId，补齐后才能看后续业务校验。"
+          ],
+          "prerequisite": "Java 17 或更高版本。示例展示关键片段，在自己的练习项目中补齐依赖与上下文。",
+          "questions": [
+            {
+              "id": "ticket-3",
+              "title": "收到 HTTP 400 时，应先改访问权限吗？",
+              "reference": "先读取错误码和字段信息。本例明确指出缺少 batchId，补齐后才能看后续业务校验。",
+              "tags": [
+                "接口设计与验证"
+              ]
+            }
+          ],
+          "expected": "batchId"
+        },
+        {
+          "id": "java-04",
+          "title": "用 MockMvc 验证正常和异常请求",
+          "minutes": 30,
+          "goal": "检查 HTTP 结果和服务调用次数",
+          "guide": "已有请求校验。让无效请求在进入业务写入之前失败。",
+          "example": "POST /api/inventory/register",
+          "action": "给控制器写切片测试，用模拟服务隔离数据库。为成功登记、批次空白和重复登记各写一个断言。",
+          "check": "既检查状态码，也验证无效请求不会调用写入服务。",
+          "code": "mvc.perform(post(\"/api/inventory/register\")\n    .contentType(MediaType.APPLICATION_JSON)\n    .content(badRequestJson))\n    .andExpect(status().isBadRequest());\nverifyNoInteractions(service);",
+          "lab": true,
+          "hints": [
+            "把输入、期望和实际表现分列记录。",
+            "可能返回错误业务码、响应体缺字段或重复执行了写入。要核对关键响应字段和调用次数。"
+          ],
+          "prerequisite": "Java 17 或更高版本。示例展示关键片段，在自己的练习项目中补齐依赖与上下文。",
+          "questions": [
+            {
+              "id": "ticket-4",
+              "title": "只断言 HTTP 200 会漏掉什么？",
+              "reference": "可能返回错误业务码、响应体缺字段或重复执行了写入。要核对关键响应字段和调用次数。",
+              "tags": [
+                "接口设计与验证"
+              ]
+            }
+          ],
+          "resources": [
+            {
+              "id": "reference",
+              "kind": "article",
+              "url": "https://spring.io/guides/gs/testing-web/",
+              "title": "Spring · Web 层测试",
+              "author": "Spring",
+              "access": "官方文档 · 联网访问"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "java-unit-2",
+      "stage": "",
+      "title": "数据库与事务",
+      "lessons": [
+        {
+          "id": "java-05",
+          "title": "表结构与数据关系",
+          "minutes": 30,
+          "goal": "为一张登记单和多行明细设计约束",
+          "guide": "界面每次提交生成 request_key，一张单可能有多个 SKU。同一个键代表同一次请求。",
+          "example": "registration → registration_line",
+          "action": "在空的练习库执行建表语句。插入一张单和两行，再试一行不存在的单号。",
+          "check": "同单可有两行，重复行号和不存在的单号应被拒绝。",
+          "code": "CREATE TABLE registration (\n  id bigint PRIMARY KEY,\n  request_key varchar(80) NOT NULL UNIQUE\n);\nCREATE TABLE registration_line (\n  registration_id bigint REFERENCES registration(id),\n  line_no int NOT NULL, sku varchar(40) NOT NULL,\n  PRIMARY KEY (registration_id, line_no)\n);",
+          "lab": true,
+          "hints": [
+            "把输入、期望和实际表现分列记录。",
+            "一个 SKU 可以有多次登记。请求键约束一次提交，行号约束单内顺序。"
+          ],
+          "prerequisite": "Java 17 或更高版本。示例展示关键片段，在自己的练习项目中补齐依赖与上下文。",
+          "questions": [
+            {
+              "id": "ticket-5",
+              "title": "为什么不把 sku 作为登记者的唯一键？",
+              "reference": "一个 SKU 可以有多次登记。请求键约束一次提交，行号约束单内顺序。",
+              "tags": [
+                "数据库与事务"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "java-06",
+          "title": "MyBatis 查询与动态条件",
+          "minutes": 30,
+          "goal": "组合可选条件并保持结果含义一致",
+          "guide": "按可选 SKU 和必填仓库过滤，空 SKU 不应该变成模糊查询所有仓库。",
+          "example": "GET /api/registrations",
+          "action": "在测试库建一个包含两个仓库的 stock_view。分别传具体、空白、缺失 SKU，在 Java 入口先做 trim。",
+          "check": "无论 SKU 如何变化，结果都只包含指定仓库，顺序稳定。",
+          "code": "<select id=\"list\" resultType=\"Row\">\n  SELECT id, sku FROM stock_view\n  <where>\n    warehouse = #{warehouse}\n    <if test=\"sku != null and sku != ''\">\n      AND sku = #{sku}\n    </if>\n  </where>\n  ORDER BY id\n</select>",
+          "lab": true,
+          "hints": [
+            "把输入、期望和实际表现分列记录。",
+            "如果调用约定要求仓库范围必须存在，缺失时应拒绝查询。否则可能无意扩大结果范围。"
+          ],
+          "prerequisite": "Java 17 或更高版本。示例展示关键片段，在自己的练习项目中补齐依赖与上下文。",
+          "questions": [
+            {
+              "id": "ticket-6",
+              "title": "能把仓库条件也放在可选判断里吗？",
+              "reference": "如果调用约定要求仓库范围必须存在，缺失时应拒绝查询。否则可能无意扩大结果范围。",
+              "tags": [
+                "数据库与事务"
+              ]
+            }
+          ],
+          "resources": [
+            {
+              "id": "reference",
+              "kind": "article",
+              "url": "https://mybatis.org/mybatis-3/dynamic-sql.html",
+              "title": "MyBatis · 动态 SQL",
+              "author": "MyBatis",
+              "access": "官方文档 · 联网访问"
+            }
+          ]
+        },
+        {
+          "id": "java-07",
+          "title": "事务边界与异常回滚",
+          "minutes": 30,
+          "goal": "验证主单和明细写入的一致性",
+          "guide": "主单已插入，第二条明细违反唯一约束。观察抛出异常和捕获异常的区别。",
+          "example": "RegistrationService.register",
+          "action": "通过容器注入的服务调用，分别用正确和重复行号数据提交。事务结束后，从另一个连接核对两张表。",
+          "check": "重复行号的调用抛出运行时异常，主单和明细应一起回滚。",
+          "code": "@Transactional\npublic void register(Registration r) {\n    header.insert(r);\n    lines.insertAll(r.lines());\n}",
+          "lab": true,
+          "hints": [
+            "把输入、期望和实际表现分列记录。",
+            "事务拦截器可能只看到正常返回。需要让异常按约定传播，或显式标记回滚并验证提交结果。"
+          ],
+          "prerequisite": "Java 17 或更高版本。示例展示关键片段，在自己的练习项目中补齐依赖与上下文。",
+          "questions": [
+            {
+              "id": "ticket-7",
+              "title": "在服务中捕获异常并直接返回错误对象有什么风险？",
+              "reference": "事务拦截器可能只看到正常返回。需要让异常按约定传播，或显式标记回滚并验证提交结果。",
+              "tags": [
+                "数据库与事务"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "java-08",
+          "title": "重复提交与并发更新",
+          "minutes": 30,
+          "goal": "让相同业务请求只登记一次",
+          "guide": "两次请求可能同时到达。先查再插仍有并发窗口。",
+          "example": "request_key 与 version",
+          "action": "用两个线程提交同一请求键，再用相同旧版本尝试更新一行。检查受影响行数。",
+          "check": "唯一键只允许一张主单，旧版本更新只有一次生效。重复请求还应核对载荷是否一致。",
+          "code": "UPDATE inventory\nSET quantity = quantity + ?, version = version + 1\nWHERE id = ? AND version = ?",
+          "lab": true,
+          "hints": [
+            "把输入、期望和实际表现分列记录。",
+            "先确认记录是否存在、版本是否已变、请求是否已完成。原样提交旧版本条件无法解决冲突。"
+          ],
+          "prerequisite": "Java 17 或更高版本。示例展示关键片段，在自己的练习项目中补齐依赖与上下文。",
+          "questions": [
+            {
+              "id": "ticket-8",
+              "title": "更新行数为零就自动重试原 SQL 吗？",
+              "reference": "先确认记录是否存在、版本是否已变、请求是否已完成。原样提交旧版本条件无法解决冲突。",
+              "tags": [
+                "数据库与事务"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "java-unit-3",
+      "stage": "",
+      "title": "服务调用与排查",
+      "lessons": [
+        {
+          "id": "java-09",
+          "title": "追踪一次服务调用",
+          "minutes": 30,
+          "goal": "从入口一直核对到响应",
+          "guide": "模拟三行事件，同一调用的 traceId 为 T-09，不同请求的时间戳可能相互穿插。",
+          "example": "gateway → service → adapter",
+          "action": "为两个请求各写三行模拟事件，混在一起后按标识和顺序筛选。",
+          "check": "结果只出现 T-09，列出耗时最大的两个相邻步骤。",
+          "code": "record Event(String traceId, String step, long millis) {}\nvar steps = events.stream()\n    .filter(e -> e.traceId().equals(\"T-09\"))\n    .sorted(Comparator.comparingLong(Event::millis))\n    .toList();",
+          "lab": true,
+          "hints": [
+            "把输入、期望和实际表现分列记录。",
+            "并发访问下时间容易重叠，先用请求标识或链路标识筛选，再核对阶段和时间。"
+          ],
+          "prerequisite": "Java 17 或更高版本。示例展示关键片段，在自己的练习项目中补齐依赖与上下文。",
+          "questions": [
+            {
+              "id": "ticket-9",
+              "title": "可否只根据时间相近就把日志归到同一请求？",
+              "reference": "并发访问下时间容易重叠，先用请求标识或链路标识筛选，再核对阶段和时间。",
+              "tags": [
+                "服务调用与排查"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "java-10",
+          "title": "区分连接失败、读取超时和业务异常",
+          "minutes": 30,
+          "goal": "根据发生阶段挑选下一条证据",
+          "guide": "A 建连失败，B 已发出请求后超时，C 收到明确的业务拒绝。",
+          "example": "POST /mock/dispatch",
+          "action": "为每个场景列出“请求是否发出、是否收到响应、能否确认写入”三个判断。",
+          "check": "超时场景明确记录结果未知，先按唯一请求键查单。",
+          "code": "try {\n    return client.send(request, handler);\n} catch (HttpConnectTimeoutException e) {\n    throw new ConnectionUnavailable(e);\n} catch (HttpTimeoutException e) {\n    throw new OutcomeUnknown(e);\n}",
+          "lab": true,
+          "hints": [
+            "把输入、期望和实际表现分列记录。",
+            "不能。服务端可能已经提交但未及时返回。需要查对应业务结果。"
+          ],
+          "prerequisite": "Java 17 或更高版本。示例展示关键片段，在自己的练习项目中补齐依赖与上下文。",
+          "questions": [
+            {
+              "id": "ticket-10",
+              "title": "客户端超时能否证明对方写入失败？",
+              "reference": "不能。服务端可能已经提交但未及时返回。需要查对应业务结果。",
+              "tags": [
+                "服务调用与排查"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "java-11",
+          "title": "核对日志、请求参数和异常上下文",
+          "minutes": 30,
+          "goal": "用不含个人信息的最小事件复现故障",
+          "guide": "只有一条“登记失败”日志。需要补上经过筛选的字段，以便查找上下游事件。",
+          "example": "工单 INC-011",
+          "action": "构造字段缺失的虚拟工单。只保留时间、链路号、处理步骤、允许记录的字段名和错误码。",
+          "check": "根据日志能定位缺失字段，日志中没有请求全文、凭据或真实个人数据。",
+          "code": "log.warn(\"registration rejected trace={} field={} code={}\",\n    traceId, \"batchId\", \"MISSING_FIELD\");",
+          "lab": true,
+          "hints": [
+            "把输入、期望和实际表现分列记录。",
+            "只记录能回答问题的字段可以降低无关信息泄露和日志噪声。输入样本使用专门构造的测试值。"
+          ],
+          "prerequisite": "Java 17 或更高版本。示例展示关键片段，在自己的练习项目中补齐依赖与上下文。",
+          "questions": [
+            {
+              "id": "ticket-11",
+              "title": "为什么排查时不直接保存整份请求？",
+              "reference": "只记录能回答问题的字段可以降低无关信息泄露和日志噪声。输入样本使用专门构造的测试值。",
+              "tags": [
+                "服务调用与排查"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "java-12",
+          "title": "编写可复现的回归用例",
+          "minutes": 30,
+          "goal": "用固定输入验证一次修复",
+          "guide": "一次请求已成功写入，客户端没有收到回包，又提交了同一个键。",
+          "example": "已存在登记 + 重复请求",
+          "action": "固定时间和请求键。先重放一次相同载荷，再尝试用同一键提交不同数量。",
+          "check": "相同请求返回原流水，不同载荷明确冲突，库存只变更一次。",
+          "code": "var first = service.register(command);\nvar next = service.register(command);\nassertEquals(first.id(), next.id());\nassertEquals(1, repository.countByKey(command.key()));",
+          "lab": true,
+          "hints": [
+            "把输入、期望和实际表现分列记录。",
+            "连续调用只能覆盖串行重复。需要增加两线程同步发起的并发用例，检查最终库存和流水。"
+          ],
+          "prerequisite": "Java 17 或更高版本。示例展示关键片段，在自己的练习项目中补齐依赖与上下文。",
+          "questions": [
+            {
+              "id": "ticket-12",
+              "title": "只测连续调用能覆盖并发重复提交吗？",
+              "reference": "连续调用只能覆盖串行重复。需要增加两线程同步发起的并发用例，检查最终库存和流水。",
+              "tags": [
+                "服务调用与排查"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "java-unit-4",
+      "stage": "",
+      "title": "Java 与 AI 结合",
+      "lessons": [
+        {
+          "id": "java-13",
+          "title": "建立模拟接口说明库",
+          "minutes": 40,
+          "goal": "把自然语言约定整理成能引用的规则",
+          "guide": "R1 批次必填，R2 操作员需要登记角色，R3 超时先查原请求。",
+          "example": "规则集 R1、R2、R3",
+          "action": "给每条规则写一个正例和一个容易混淆的反例，保持标识唯一。",
+          "check": "缺失字段只命中 R1，无法判断时标记待核实。",
+          "code": "record Rule(String id, String fact) {}\nvar rules = List.of(new Rule(\"R1\", \"批次必填\"),\n    new Rule(\"R2\", \"操作员须有登记角色\"),\n    new Rule(\"R3\", \"超时先查原请求\"));",
+          "lab": true,
+          "hints": [
+            "把输入、期望和实际表现分列记录。",
+            "规则告诉我们如何处理。根因仍需上下游事件和结果记录。"
+          ],
+          "prerequisite": "Java 17 或更高版本。示例展示关键片段，在自己的练习项目中补齐依赖与上下文。",
+          "questions": [
+            {
+              "id": "ticket-13",
+              "title": "只有规则列表就能确定一次超时的根因吗？",
+              "reference": "规则告诉我们如何处理。根因仍需上下游事件和结果记录。",
+              "tags": [
+                "Java 与 AI 结合"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "java-14",
+          "title": "分析一张模拟工单",
+          "minutes": 40,
+          "goal": "要求候选结论引用输入中的规则和证据",
+          "guide": "模拟响应 403，业务码 ROLE_REQUIRED。只给三条规则，不补充任何真实业务资料。",
+          "example": "工单 INC-014",
+          "action": "先手写期望结果。可选在自己的测试项目调用已配置的模型，或直接审阅样例候选“角色缺失，依据 R2”。",
+          "check": "保存证据 ROLE_REQUIRED、规则 R2，避免臆测哪个系统撤销了权限。",
+          "code": "String prompt = \"\"\"\n    请依据所附规则和工单输出结论、规则编号和原文证据。\n    信息不足时保留未知，并写出下一步核对方法。\n    \"\"\";\nvar text = chatClient.prompt().user(prompt + sample).call().content();",
+          "lab": true,
+          "hints": [
+            "把输入、期望和实际表现分列记录。",
+            "这个结论没有事件记录支持。只保留角色校验未通过，并建议核对配置和变更记录。"
+          ],
+          "prerequisite": "Java 17 或更高版本。示例展示关键片段，在自己的练习项目中补齐依赖与上下文。",
+          "questions": [
+            {
+              "id": "ticket-14",
+              "title": "模型说“管理员刚取消了权限”时应怎样处理？",
+              "reference": "这个结论没有事件记录支持。只保留角色校验未通过，并建议核对配置和变更记录。",
+              "tags": [
+                "Java 与 AI 结合"
+              ]
+            }
+          ],
+          "resources": [
+            {
+              "id": "reference",
+              "kind": "article",
+              "url": "https://docs.spring.io/spring-ai/reference/api/chatclient.html",
+              "title": "Spring AI · ChatClient",
+              "author": "Spring",
+              "access": "官方文档 · 联网访问"
+            }
+          ]
+        },
+        {
+          "id": "java-15",
+          "title": "用 Java 校验返回的证据",
+          "minutes": 40,
+          "goal": "拒绝找不到原文的候选结论",
+          "guide": "模型输出的规则编号可能不存在，空字符串总能通过 contains。",
+          "example": "claim → ruleId + quote",
+          "action": "准备四个候选，分别为有效引用、空引用、未知规则和未出现的引文。加入空编号保护。",
+          "check": "仅有效引用通过结构校验。再手工判断引用是否真正支持结论。",
+          "code": "boolean allowed(Candidate c, String text, Set<String> ids) {\n    return c != null && ids.contains(c.ruleId())\n        && c.quote() != null && !c.quote().isBlank()\n        && text.contains(c.quote());\n}",
+          "lab": true,
+          "hints": [
+            "把输入、期望和实际表现分列记录。",
+            "引用存在只能说明原文出现过这段文字，仍需核对语境和因果联系。"
+          ],
+          "prerequisite": "Java 17 或更高版本。示例展示关键片段，在自己的练习项目中补齐依赖与上下文。",
+          "questions": [
+            {
+              "id": "ticket-15",
+              "title": "通过原文包含性检查就等于判断正确吗？",
+              "reference": "引用存在只能说明原文出现过这段文字，仍需核对语境和因果联系。",
+              "tags": [
+                "Java 与 AI 结合"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "java-16",
+          "title": "对比人工、规则和模型结果",
+          "minutes": 40,
+          "goal": "用同一批样本比较三种判断方法",
+          "guide": "样本包含缺字段、缺角色、超时、信息不足四类。先独立写出参考判断，不能把模型输出当标签。",
+          "example": "模拟工单结课实验",
+          "action": "固定四份模拟工单。填写每种方法的结论、证据和耗时，单列应保留未知的案例。",
+          "check": "记录一致数、无依据结论、合理保留未知的次数，挑一例做差异复盘。",
+          "code": "record Verdict(String expected, String actual) {}\nlong matches = rows.stream()\n    .filter(v -> v.expected().equals(v.actual())).count();\nlong pending = rows.stream()\n    .filter(v -> \"未知\".equals(v.actual())).count();",
+          "lab": true,
+          "hints": [
+            "把输入、期望和实际表现分列记录。",
+            "同样的总数可能对应不同类型的错误。需单独统计明确错误、缺少依据和合理保留未知，并核对各自代价。"
+          ],
+          "prerequisite": "Java 17 或更高版本。示例展示关键片段，在自己的练习项目中补齐依赖与上下文。",
+          "questions": [
+            {
+              "id": "ticket-16",
+              "title": "只比较答对的总数能说明哪种更可靠吗？",
+              "reference": "同样的总数可能对应不同类型的错误。需单独统计明确错误、缺少依据和合理保留未知，并核对各自代价。",
+              "tags": [
+                "Java 与 AI 结合"
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
