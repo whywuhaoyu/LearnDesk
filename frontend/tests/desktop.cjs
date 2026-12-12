@@ -20,6 +20,27 @@ async function test() {
     const click = name => button(name).click()
     const field = name => page.getByLabel(name, { exact: true }).first()
     const ready = () => page.waitForSelector('.nav-rail button:not(:disabled)')
+    const handout = async () => {
+      try {
+        await page.waitForFunction(() => {
+          const layer = document.querySelector('.pdf-text-layer')
+          const canvas = document.querySelector('.pdf-paper canvas')
+          return layer && layer.getClientRects().length && layer.innerText.trim().length > 20 &&
+            canvas && canvas.width > 0 && canvas.height > 0
+        }, undefined, { timeout: 25000 })
+        await page.locator('.pdf-text-layer span:visible').first().waitFor()
+      } catch (error) {
+        const state = await page.evaluate(() => ({
+          mode: document.querySelector('select[aria-label="本节资料"]')?.selectedOptions[0]?.text,
+          page: document.querySelector('[aria-label="当前页码"]')?.value,
+          characters: document.querySelector('.pdf-text-layer')?.innerText.length,
+          messages: [...document.querySelectorAll('.pdf-placeholder, .pdf-hint, .pdf-no-text, [role=alert]')]
+            .map(el => el.innerText?.slice(0, 220)),
+        }))
+        console.error('示例讲义未就绪', state, problems.slice(-3))
+        throw error
+      }
+    }
     const reload = async () => { await page.reload(); await ready() }
     await page.goto(origin)
     await ready()
@@ -54,18 +75,18 @@ async function test() {
     await page.waitForFunction(() => document.querySelector('select[aria-label="本节资料"]')?.selectedOptions[0].text === '课堂手记')
     await click('退出课堂')
     await click('讲义建议读第 18 页')
-    await page.waitForSelector('.pdf-text-layer span')
+    await handout()
     await click('下一页')
     await page.waitForFunction(() => document.querySelector('[aria-label="当前页码"]')?.value === '19')
     await click('保存当前页书签')
     await button('书签 19 页').waitFor()
     await click('退出课堂')
     await click('讲义建议读第 18 页')
-    await page.waitForSelector('.pdf-text-layer span')
+    await handout()
     assert.equal(await field('当前页码').inputValue(), '18')
     await click('退出课堂')
     await click('个人书签 第 19 页')
-    await page.waitForSelector('.pdf-text-layer span')
+    await handout()
     assert.equal(await field('当前页码').inputValue(), '19')
     await click('退出课堂')
     await click('今天')
@@ -74,7 +95,7 @@ async function test() {
       const video = document.querySelector('video')
       return video && video.readyState >= 2 && Math.abs(video.currentTime - 42) < 2
     })
-    await page.waitForSelector('.pdf-text-layer span')
+    await handout()
     await click('笔记')
     await field('笔记内容').fill('先取证，再尝试解释。')
     await click('保存笔记')
