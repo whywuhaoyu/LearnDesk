@@ -58,7 +58,9 @@ def files_for_release(stage):
                 raise ValueError('发现不在发行范围内的文件 ' + name)
             if file.suffix in ('.lib', '.dylib', '.h', '.pxd', '.pxi', '.pyx'):
                 continue
-        if '__pycache__' in file.parts or any(part.startswith('.') for part in file.relative_to(stage).parts):
+        # python-docx 的标准 OOXML 模板必须带有关系描述文件。
+        template_rel = name == 'backend/_internal/docx/templates/default-docx-template/_rels/.rels'
+        if '__pycache__' in file.parts or (not template_rel and any(part.startswith('.') for part in file.relative_to(stage).parts)):
             raise ValueError('存在隐藏文件或运行缓存 ' + name)
         content = file.read_bytes().lower()
         if any(p in content for p in private) or PRIVATE.search(content):
