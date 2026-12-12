@@ -162,7 +162,7 @@ watch(()=>[d.session.index,d.session.queue],async()=>{await nextTick();directory
                   <section v-for="(part,j) in q.parts" :key="part.id" class="case">
                     <h3>问题 {{j+1}}　{{part.title}}</h3>
                     <div class="written">
-                      <textarea :readonly="d.speech.matches(speechContext(part.id))" :aria-label="'问题 '+(j+1)+' 的答案'" :value="r.draft.parts?.[part.id]||''" @input="editPart(part.id,($event.target as HTMLTextAreaElement).value)" placeholder="写下你的分析…"/>
+                      <textarea :readonly="d.busy||d.speech.matches(speechContext(part.id))" :aria-label="'问题 '+(j+1)+' 的答案'" :value="r.draft.parts?.[part.id]||''" @input="editPart(part.id,($event.target as HTMLTextAreaElement).value)" placeholder="写下你的分析…"/>
                       <div class="writing-tools">
                         <SpeechInput :d="d" :context="speechContext(part.id)" :value="r.draft.parts?.[part.id]||''" @text="value=>voiceEdit(value,part.id)"/>
                         <span>{{(r.draft.parts?.[part.id]||'').length}} 字</span>
@@ -171,7 +171,7 @@ watch(()=>[d.session.index,d.session.queue],async()=>{await nextTick();directory
                   </section>
                 </template>
                 <div v-else-if="subjective(q.question_type)" class="written">
-                  <textarea :readonly="d.speech.matches(speechContext())" :class="{essay:q.question_type==='essay'}" aria-label="我的答案"
+                  <textarea :readonly="d.busy||d.speech.matches(speechContext())" :class="{essay:q.question_type==='essay'}" aria-label="我的答案"
                     :value="r.draft.text" @input="d.edit({text:($event.target as HTMLTextAreaElement).value,choices:[]})" placeholder="写下你的回答…"/>
                   <div class="writing-tools">
                     <SpeechInput :d="d" :context="speechContext()" :value="r.draft.text" @text="voiceEdit"/>
@@ -181,7 +181,7 @@ watch(()=>[d.session.index,d.session.queue],async()=>{await nextTick();directory
                 <div class="choices" v-else>
                   <label v-for="o in q.question_type==='true_false'?[{id:'true',text:'正确'},{id:'false',text:'错误'}]:q.options" :key="o.id"
                     :class="{picked:r.draft.choices.includes(o.id)}">
-                    <input :type="q.question_type==='multiple_choice'?'checkbox':'radio'" name="answer-choice" :checked="r.draft.choices.includes(o.id)" @change="select(o.id)"/>
+                    <input :type="q.question_type==='multiple_choice'?'checkbox':'radio'" name="answer-choice" :disabled="d.busy" :checked="r.draft.choices.includes(o.id)" @change="select(o.id)"/>
                     <b v-if="q.question_type!=='true_false'">{{o.id}}.</b><span>{{o.text}}</span>
                   </label>
                 </div>

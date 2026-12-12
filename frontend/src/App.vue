@@ -298,7 +298,7 @@ onUnmounted(()=>{
         <StudyHistory v-else-if="view==='history'" :key="'history-'+switchKey" :data="desk" :start="historyFilter" @open="p=>d.run(()=>start(p))" @message="d.notify" @backup="d.run(()=>setup('data'))"/>
         <section class="tools-page" v-else-if="view==='practice'">
           <nav class="mode-strip" aria-label="练习方式">
-            <button v-for="(label,id) in practices" :key="id" :aria-current="practice===id" @click="d.run(()=>work(id))">{{label}}</button>
+            <button v-for="(label,id) in practices" :key="id" :disabled="d.busy" :aria-current="practice===id" @click="d.run(()=>work(id))">{{label}}</button>
             <button class="in-class" @click="d.run(()=>history('review'))">随堂复习</button>
           </nav>
           <section class="legacy" :class="{flat:practice!=='imports'}" :key="'practice-'+switchKey">
