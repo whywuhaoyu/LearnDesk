@@ -199,7 +199,9 @@ watch(query,()=>{++searchSequence;searching.value=false;match.value=null;highlig
 watch(directory,()=>{void nextTick(resize)})
 onMounted(()=>{window.addEventListener('keydown',searchKey);observer=new ResizeObserver(resize);if(host.value)observer.observe(host.value);document.addEventListener('selectionchange',selectionChanged);void load()})
 onUnmounted(()=>{window.removeEventListener('keydown',searchKey);disposed=true;++documentSequence;++renderSequence;++searchSequence;observer?.disconnect();clearTimeout(resizeTimer);clearTimeout(highlightTimer);cancelAnimationFrame(scrollFrame);document.removeEventListener('selectionchange',selectionChanged);renderTask?.cancel();layer?.cancel();void loadTask?.destroy().catch(()=>{})})
-defineExpose({goTo,outline,position:()=>lastShown.value??props.initialState})
+// 输入框会先显示目标页，只有成功绘制且已通知父组件的页才能建立书签。
+const pageReady=computed(()=>!loading.value&&!painting.value&&!error.value&&lastShown.value?.page===page.value)
+defineExpose({goTo,outline,pageReady,position:()=>lastShown.value??props.initialState})
 </script>
 
 <template>

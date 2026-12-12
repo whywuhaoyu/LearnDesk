@@ -168,11 +168,15 @@ async function jumpPage(value:number){
   }
   await savePlace()
 }
+const canBookmark=computed(()=>!material.value?.file||pdf.value?.pageReady===true)
 async function bookmark(){
-  if(!material.value)return
-  await progress({resource_id:material.value.id,page:page.value})
-  lastPage=page.value
-  emit('message','已保存个人书签，第 '+page.value+' 页')
+  const target=material.value,value=page.value
+  if(!target||!canBookmark.value)return
+  await progress({resource_id:target.id,page:value})
+  if(material.value===target){
+    lastPage=value
+    emit('message','已保存个人书签，第 '+value+' 页')
+  }
 }
 function seek(value:number){
   if(movie.value&&Number.isFinite(movie.value.duration)&&value>movie.value.duration)throw Error('这个时间超过了视频时长')
@@ -409,7 +413,7 @@ defineExpose({flush,hideSources})
               <div class="ui row between wrap mark" v-if="material?.kind==='pdf'">
                 <button class="link" @click="action(()=>jumpPage(material!.page||1))"><BookOpen/>建议 {{material.page||1}} 页</button>
                 <button v-if="personal" class="plain" @click="action(()=>jumpPage(personal!))"><Bookmark/>书签 {{personal}} 页</button>
-                <button @click="action(bookmark)" aria-label="保存当前页书签" title="保存当前页书签"><Bookmark :fill="personal===page?'currentColor':'none'"/>{{personal?'更新':'记下当前页'}}</button>
+                <button :disabled="!canBookmark" @click="action(bookmark)" aria-label="保存当前页书签" title="保存当前页书签"><Bookmark :fill="personal===page?'currentColor':'none'"/>{{personal?'更新':'记下当前页'}}</button>
                 <label v-if="material.url" class="remote-page">原站页码<input type="number" min="1" :value="page" @change="action(()=>jumpPage(Number(($event.target as HTMLInputElement).value)))"/></label>
               </div>
               <div v-if="guideError" class="ui blank"><FileText/><p>{{guideError}}</p><button @click="action(()=>show('notes'))">先记一笔</button></div>
