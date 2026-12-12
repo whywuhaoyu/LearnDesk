@@ -423,7 +423,7 @@ async function loadFont(font:BookFont){
   if(fontFamilies[font.id])return
   const family='LearnDeskBookFont'+font.id.replace(/[^a-zA-Z0-9]/g,'')
   const face=new FontFace(family,'url('+JSON.stringify(font.url)+')')
-  await face.load();(document.fonts as FontFaceSet & {add:(font:FontFace)=>void}).add(face);fontFamilies[font.id]=family
+  await face.load();documentFonts.add(face);fontFamilies[font.id]=family
 }
 async function loadSystemFonts(requestAccess=false){
   if(systemFontBusy.value)return
@@ -449,6 +449,26 @@ async function loadSettings(){
   }else{notice.value='保存的导入字体不存在，已使用默认书刊字体。'}
   settings.font='default'
 }
+
+/** 只在阅读器内使用读者已导入的原版工具栏字形，不修改正文所选字体。 */
+function attachReaderFonts(items:BookFont[]){
+  const styles=[
+    ['Montserrat-Regular','ReaderLatin','100 500'],
+    ['Montserrat-Bold','ReaderLatin','600 900'],
+    ['Alibaba-PuHuiTi-Medium','ReaderHans','100 500'],
+    ['Alibaba-PuHuiTi-Bold','ReaderHans','600 900']
+  ]
+  for(const [name,family,weight] of styles){
+    const font=items.find(item=>item.name===name)
+    if(!font||toolbarFonts.some(face=>face.family===family&&face.weight===weight))continue
+    const face=new FontFace(family,'url('+JSON.stringify(font.url)+')',{weight,display:'swap'})
+    toolbarFonts.push(face)
+    documentFonts.add(face)
+  }
+}
+const documentFonts=document.fonts as FontFaceSet & Pick<Set<FontFace>,'add'|'delete'>
+const toolbarFonts:FontFace[]=[]
+onBeforeUnmount(()=>{for(const face of toolbarFonts)documentFonts.delete(face)})
 async function load(){
   loading.value=true;error.value=''
   try{
@@ -456,6 +476,7 @@ async function load(){
     const [detail,fonts]=await Promise.all([api<BookDetail>(path()),api<{items:BookFont[]}>('/books/fonts')])
     if(detail.format!=='pdf')await loadSystemFonts()
     book.value=detail;fontList.value=fonts.items
+    attachReaderFonts(fonts.items)
     const saved=await api<{book_settings:Partial<ReaderSettings>}>('/books/settings?book_id='+encodeURIComponent(props.bookId))
     scope.value=saved.book_settings&&Object.keys(saved.book_settings).length?'book':'global';await loadSettings()
     Object.assign(currentPosition,{chapter:detail.state.chapter,offset:detail.state.offset,page:detail.state.page,zoom:detail.state.zoom,scroll:detail.state.scroll})
