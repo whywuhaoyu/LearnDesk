@@ -289,19 +289,19 @@ onUnmounted(()=>{
           @create="d.run(()=>builder())" @edit="c=>d.run(()=>builder(c))" @import="d.run(()=>go('import'))" @subjects="d.run(()=>setup('subjects'))"
           @select="c=>d.run(()=>catalog(c))" @examples="d.run(examples)" @open="p=>d.run(()=>start(p))"
           @exam="id=>d.run(()=>work('exam',id))" @history="d.run(()=>history())"/>
-        <CourseEditor v-else-if="view==='edit'" ref="editor" :key="switchKey" :course="edit" :subject="subject" :data="desk" :banks="d.banks"
+        <CourseEditor v-else-if="view==='edit'" ref="editor" :key="'edit-'+switchKey" :course="edit" :subject="subject" :data="desk" :banks="d.banks"
           @message="d.notify" @saved="id=>d.run(()=>afterEdit(id))" @back="d.run(()=>go('courses'))"/>
         <CourseImport v-else-if="view==='import'" :data="desk" @back="d.run(()=>go('courses'))" @done="id=>d.run(()=>afterEdit(id))"/>
-        <LessonRoom v-else-if="view==='class' && current&&point" ref="lessonRoom" :key="switchKey" :generation="d.generation" :course="current"
+        <LessonRoom v-else-if="view==='class' && current&&point" ref="lessonRoom" :key="'class-'+switchKey" :generation="d.generation" :course="current"
           :point="point" :covered="showSearch||!!d.dialog" @mode="v=>mode=v" @message="d.notify" @open="p=>d.run(()=>start(p))"
           @leave="d.run(leave)" @resource="r=>d.run(()=>linked(r))" @reload="d.safe(refresh)"/>
-        <StudyHistory v-else-if="view==='history'" :key="switchKey" :data="desk" :start="historyFilter" @open="p=>d.run(()=>start(p))" @message="d.notify" @backup="d.run(()=>setup('data'))"/>
+        <StudyHistory v-else-if="view==='history'" :key="'history-'+switchKey" :data="desk" :start="historyFilter" @open="p=>d.run(()=>start(p))" @message="d.notify" @backup="d.run(()=>setup('data'))"/>
         <section class="tools-page" v-else-if="view==='practice'">
           <nav class="mode-strip" aria-label="练习方式">
             <button v-for="(label,id) in practices" :key="id" :aria-current="practice===id" @click="d.run(()=>work(id))">{{label}}</button>
             <button class="in-class" @click="d.run(()=>history('review'))">随堂复习</button>
           </nav>
-          <section class="legacy" :class="{flat:practice!=='imports'}" :key="switchKey">
+          <section class="legacy" :class="{flat:practice!=='imports'}" :key="'practice-'+switchKey">
             <Library ref="libraryEditor" @imports="d.run(()=>work('imports'))" v-if="practice==='bank'" :d="d" :bank-picker-open="bankOpen"/>
             <Imports v-else-if="practice==='imports'" ref="imports" :d="d" :initial-batch-id="importBatch" @archive="d.run(archive)"
               @open-source="(id,k,page,offset)=>d.run(()=>resource(k==='book'?'books':'materials',id,page,offset))"/>
@@ -315,7 +315,7 @@ onUnmounted(()=>{
             <Practice v-else :d="d" :bank-picker-open="bankOpen" @manage="d.run(()=>work('bank'))" @imports="d.run(()=>work('imports'))"/>
           </section>
         </section>
-        <section class="tools-page" v-else-if="view==='library'" :key="switchKey">
+        <section class="tools-page" v-else-if="view==='library'" :key="'library-'+switchKey">
           <nav class="ui switcher subnav" v-show="!reading">
             <button :class="{active:library==='materials'}" @click="d.run(()=>resource('materials'))">学习资料</button>
             <button :class="{active:library==='books'}" @click="d.run(()=>resource('books'))">教材与技术书</button>
