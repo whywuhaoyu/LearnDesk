@@ -98,8 +98,22 @@ async function test() {
     await handout()
     await click('笔记')
     await field('笔记内容').fill('先取证，再尝试解释。')
+    // 一次可恢复的保存失败。之后继续播放，不应记错最初选择的时间。
+    await page.route('**/api/lessons/notes', route => route.fulfill({
+      status: 503, contentType: 'application/json', body: JSON.stringify({ detail: '本次未能保存笔记' }),
+    }), { times: 1 })
     await click('保存笔记')
+    await button('重试保存').waitFor()
+    await page.locator('video').evaluate(v => { v.currentTime = 59 })
+    await page.waitForFunction(() => document.querySelector('video').currentTime >= 58)
+    await click('重试保存')
     await page.locator('.stamp').first().waitFor()
+    const saved = await page.evaluate(async () => (await (await fetch('/api/lessons/open-evidence/evidence-02')).json()).record)
+    assert.equal(saved.notes.length, 1)
+    assert.equal(saved.notes[0].body, '先取证，再尝试解释。')
+    assert.equal(saved.notes[0].seconds, 42)
+    assert.equal(saved.notes[0].page, 19)
+    assert.equal(saved.note_draft, '')
     await click('练习')
     await click('展开作答')
     await field('你的回答').fill('只知道屏幕没有亮，故障原因还缺少证据。')

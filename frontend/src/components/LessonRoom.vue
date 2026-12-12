@@ -3,7 +3,7 @@ import {computed,nextTick,onBeforeUnmount,onMounted,ref,watch} from 'vue'
 import {ArrowLeft,Bookmark,BookOpen,Check,ChevronLeft,ChevronRight,Clock3,FileText,Highlighter,List,Maximize,Minimize,Moon,PanelRight,PenLine,Play,Settings2,Star,Sun,X} from 'lucide-vue-next'
 import {api,native} from '../api'
 import {openMaterialLink,renderMaterialMarkdown} from '../materials'
-import {entry,fileUrl,lessons,parseTime,time,type Attempt,type Course,type Detail,type Lesson,type LessonNote,type LessonState,type Point,type Resource,type Tool} from '../course'
+import {entry,fileUrl,lessons,parseTime,time,uid,type Attempt,type Course,type Detail,type Lesson,type LessonNote,type LessonState,type Point,type Resource,type Tool} from '../course'
 import type {ReaderPosition} from '../pdf_reader'
 import ClassLab from './ClassLab.vue'
 import ClassQuiz from './ClassQuiz.vue'
@@ -32,6 +32,9 @@ const key=(r?:Resource)=>r?detail.value?.resource_keys[r.id]||'':''
 const seconds=ref(0),page=ref(1),manual=ref(''),speed=ref(1),error=ref(''),unavailable=ref(false)
 const selected=ref(''),body=ref(''),editId=ref<string>(),prompt=ref(''),suggestion=ref(''),busy=ref(false),asked=ref(false)
 const article=ref(''),mediaError=ref(''),guideError=ref('')
+const savingNote=ref(false)
+type NoteAnchor=Pick<LessonNote,'id'|'resource_id'|'seconds'|'handout_id'|'page'>
+let pendingNote:NoteAnchor|undefined
 const articleHtml=computed(()=>material.value?.file?.toLowerCase().endsWith('.md') ? renderMaterialMarkdown(article.value) : '')
 const question=ref(props.point.question)
 const full=ref(false),light=ref(localStorage.getItem('learndesk.class-light')==='1')
@@ -72,9 +75,11 @@ watch(light,enabled=>localStorage.setItem('learndesk.class-light',enabled?'1':'0
 function settings(){
   options.value=!options.value;catalog.value=false;manual.value=time(seconds.value)
 }
+function dismissError(){error.value='';pendingNote=undefined}
 async function retry(){
   error.value=''
   if(!detail.value){unavailable.value=false;await initialize();return}
+  if(pendingNote&&body.value.trim()){await saveNote();return}
   await flush()
   emit('message','本节记录已保存')
 }
@@ -110,7 +115,7 @@ async function storeDraft(){
   clearTimeout(reminder)
   if(detail.value&&body.value!==(record.value.note_draft||''))await progress({note_draft:body.value})
 }
-function draftChanged(){clearTimeout(reminder);reminder=setTimeout(()=>void action(storeDraft),520)}
+function draftChanged(){if(!body.value.trim())pendingNote=undefined;clearTimeout(reminder);reminder=setTimeout(()=>void action(storeDraft),520)}
 async function flush(){
   clearTimeout(reminder)
   if(!detail.value)return
@@ -193,16 +198,29 @@ async function confirmTime(){
   emit('message','播放位置已保存')
 }
 async function saveNote(){
+  if(savingNote.value)return
   if(!body.value.trim())throw Error('请填写笔记')
   clearTimeout(reminder)
-  await savePlace()
-  const prior=editId.value&&record.value.notes.find(n=>n.id===editId.value)
+  const prior=record.value.notes.find(n=>n.id===editId.value)
   const content=body.value
-  await save('/lessons/notes',{id:editId.value,body:content,
-    resource_id:prior?prior.resource_id:source.value?.id||'',seconds:prior?prior.seconds:seconds.value,
-    handout_id:prior?prior.handout_id:material.value?.id||'',page:prior?prior.page:page.value})
-  if(body.value===content){body.value='';editId.value=undefined}
-  emit('message','笔记已保存')
+  // 初次点击就固定位置，等待重试时播放和翻页都不会改变这条笔记的锚点。
+  const anchor=pendingNote??{
+    id:prior?.id??uid(),resource_id:prior?prior.resource_id:source.value?.id||'',
+    seconds:prior?prior.seconds:seconds.value,handout_id:prior?prior.handout_id:material.value?.id||'',
+    page:prior?prior.page:page.value
+  }
+  savingNote.value=true
+  try{
+    await savePlace()
+    await save('/lessons/notes',{...anchor,body:content})
+    pendingNote=undefined
+    error.value=''
+    if(body.value===content){body.value='';editId.value=undefined}
+    emit('message','笔记已保存')
+  }catch(e){
+    pendingNote=anchor
+    throw e
+  }finally{savingNote.value=false}
 }
 async function restoreNote(n:LessonNote){
   if(n.resource_id_key&&detail.value?.resource_keys[n.resource_id]!==n.resource_id_key)throw Error('笔记关联的视频已更换，原记录仍保留。')
@@ -216,7 +234,7 @@ async function restoreNote(n:LessonNote){
 function addSelection(){body.value+=(body.value?'\n':'')+selected.value;draftChanged()}
 function edit(n:LessonNote){
   if(body.value.trim()&&body.value!==n.body){error.value='请先保存正在写的笔记。';return}
-  editId.value=n.id;body.value=n.body
+  pendingNote=undefined;editId.value=n.id;body.value=n.body
 }
 async function show(next:Tool,expanded=false,initial=false){
   if(!initial)await flush()
@@ -345,8 +363,8 @@ defineExpose({flush,hideSources})
   <section ref="room" class="lecture" :class="{cinema:mode==='class'&&!light,studio:mode==='class',compactRoom:compact}" :style="railStyle">
     <div v-if="error" class="ui alert-line row" role="alert">
       <span class="grow">{{error}}</span>
-      <button @click="action(retry)">重试保存</button>
-      <button class="compact" @click="error=''" aria-label="关闭提示"><X/></button>
+      <button :disabled="savingNote" @click="action(retry)">重试保存</button>
+      <button class="compact" @click="dismissError" aria-label="关闭提示"><X/></button>
     </div>
     <div v-if="!detail" class="ui blank"><BookOpen/><p>{{unavailable?'暂时无法打开这节课':'正在读取本节内容…'}}</p><button @click="emit('leave')">回到课程</button></div>
     <template v-else>
@@ -377,7 +395,11 @@ defineExpose({flush,hideSources})
                 :resource="source" @time="clock" @error="v=>mediaError=v"/>
               <section v-else class="ui blank">
                 <Play/><h3>暂时无法播放</h3><p>{{mediaError}}</p>
-                <div class="row"><button @click="settings">切换来源</button><button class="primary" @click="action(()=>show('guide'))">查看本节资料</button></div>
+                <div class="row wrap">
+                  <button class="primary" @click="mediaError=''">重试播放</button>
+                  <button v-if="videos.length>1" @click="settings">切换来源</button>
+                  <button @click="action(()=>show('guide'))">查看本节资料</button>
+                </div>
               </section>
             </template>
             <article v-else class="ui reading stack">
@@ -451,7 +473,7 @@ defineExpose({flush,hideSources})
                 <textarea class="note-input" aria-label="笔记内容" v-model="body" @input="draftChanged" placeholder="记下自己的理解和疑问…" @keydown.ctrl.enter.prevent="action(saveNote)"/>
               </label>
               <div class="row"><small class="grow">{{body&&body===record.note_draft?'草稿已保存':'Ctrl + Enter 保存'}}</small>
-                <button class="primary" :disabled="!body.trim()" @click="action(saveNote)">{{editId?'保存修改':'保存笔记'}}</button></div>
+                <button class="primary" :disabled="savingNote||!body.trim()" @click="action(saveNote)">{{editId?'保存修改':'保存笔记'}}</button></div>
               <hr class="rule"/>
               <h3>本节选段与提示</h3>
               <blockquote v-if="selected">{{selected}}
