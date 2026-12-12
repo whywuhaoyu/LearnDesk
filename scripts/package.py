@@ -1,5 +1,5 @@
 """从已验收的 Windows 目录创建便携包、文件清单和校验值。"""
-from hashlib import file_digest
+from hashlib import file_digest, sha256
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile
 import argparse
@@ -19,6 +19,12 @@ NESTED = {'base_library.zip', 'certifi/cacert.pem',
           'docx/templates/default.docx', 'learndesk/examples/evidence.learncourse', 'learndesk/examples/java.learncourse'}
 REJECT = re.compile(r'(?i)\.(env|log|pem|key|token|pdb|sqlite\d*|db|zip|bak|deskpack|learncourse|docx|epub|cbz|cbr|pdf|mp4|webm|cmd|bat|ps1|exe)$')
 PRIVATE = re.compile(rb'(?i)github_pat_[a-z0-9_]{35}|gh[pousr]_[a-z0-9]{32}|-----BEGIN (?:RSA |OPENSSH |EC )?PRIVATE KEY-----')
+
+
+# 锁定的 Windows CPython 3.12 官方 wheel 包含上游构建机的 Cargo 源码路径。
+# 仅当文件名和原始二进制摘要完全匹配时，允许上游路径与 CI 账号的目录重合。
+CORE = 'backend/_internal/pydantic_core/_pydantic_core.cp312-win_amd64.pyd'
+CORE_SHA256 = '28fd1266fb9946fe61775505a13c0bf803f6932b51b306a0032687393d9a558b'
 
 
 def git(*args):
@@ -62,10 +68,13 @@ def files_for_release(stage):
         template_rel = name == 'backend/_internal/docx/templates/default-docx-template/_rels/.rels'
         if '__pycache__' in file.parts or (not template_rel and any(part.startswith('.') for part in file.relative_to(stage).parts)):
             raise ValueError('存在隐藏文件或运行缓存 ' + name)
-        content = file.read_bytes().lower()
-        if any(p in content for p in private) or PRIVATE.search(content):
+        original = file.read_bytes()
+        digest = sha256(original).hexdigest()
+        content = original.lower()
+        upstream_core = name == CORE and digest == CORE_SHA256
+        if PRIVATE.search(content) or (not upstream_core and any(p in content for p in private)):
             raise ValueError('需要复核本机路径或凭据 ' + name)
-        result[name] = {'bytes': file.stat().st_size, 'sha256': sha(file)}
+        result[name] = {'bytes': len(original), 'sha256': digest}
     return result
 
 
