@@ -1,0 +1,138 @@
+/* 复习、考试和口头背诵共用选择范围、页脚操作和答题区。 */
+.session-page:is(.exam-page,.teacher-page,.review-page){
+  --gutter:clamp(24px,2.55vw,46px);
+  display:flex;flex-direction:column;min-height:0;min-width:0;max-width:none;margin:0;
+  width:100%;position:relative;gap:0;padding:0 var(--gutter);overflow:hidden;
+  background:var(--ui-page);color:var(--ui-ink);font:14px/1.6 var(--font-ui)
+}
+.session-page :is(button,select,input:not([type=radio],[type=checkbox])){font:inherit}
+.session-page :is(button,select,input){border-radius:7px}
+.session-page button{min-height:36px;padding:6px 13px;gap:7px}
+.session-page button.primary{color:var(--ui-on-accent);border-color:transparent;background:var(--ui-accent);font-weight:500;padding-inline:20px}
+.session-page button.primary:enabled:hover{filter:brightness(.93)}
+.session-page input:is([type=checkbox],[type=radio]){accent-color:var(--ui-accent);width:16px;height:16px;flex:none;margin:0}
+.session-page h1,.session-page h2,.session-page h3{margin:0;line-height:1.5;color:var(--ui-ink)}
+.session-page .plan-head,.session-page .range-label,.session-page .range-actions,.session-page .plan-start,.session-page .live-bar,.session-page .live-footer{display:flex;align-items:center;gap:14px;flex:none}
+.session-page .plan-head{padding:20px 0;border-bottom:1px solid var(--ui-line);min-height:74px}
+.session-page .plan-head h1{font-size:22px;letter-spacing:-.3px;margin-right:auto;font-weight:600}
+.session-page .plan-head small{color:var(--ui-muted)}
+.session-page .plan-head button{border-color:transparent;color:var(--ui-muted)}
+.session-page .plan-body{min-height:0;display:grid;grid-template-columns:minmax(0,1.25fr) minmax(335px,1fr);flex:1}
+.session-page .plan-range,.session-page .plan-side{min-height:0;display:flex;flex-direction:column;overflow:auto;gap:19px;padding:26px 0 0 var(--gutter)}
+.session-page .plan-range{border-right:1px solid var(--ui-line);padding:26px var(--gutter) 22px 0}
+.session-page .plan-body h2,.live-aside header b{font-size:16px;font-weight:600}
+.session-page .range-label,.session-page .plan-start{justify-content:space-between}
+.session-page .range-label span,.session-page .plan-start span,.session-page .plan-note,.session-page .plan-body p.muted{color:var(--ui-muted);line-height:1.8;font-size:13px;margin:0}
+.session-page .range-actions{gap:8px}
+.session-page .range-actions input{flex:1;min-width:0}
+.session-page .range-actions button{flex:none;border-color:transparent;color:var(--ui-muted);padding-inline:8px}
+.session-page .chapter-list{display:flex;flex-direction:column;gap:6px}
+.session-page .chapter-list label{display:flex;align-items:center;flex-direction:row;gap:13px;cursor:pointer;font-size:14px;padding:13px 14px;border-radius:7px;margin:0;line-height:1.64}
+.session-page .chapter-list label:hover{background:var(--ui-hover)}
+.session-page .chapter-list label.chosen{background:var(--ui-surface)}
+.session-page .chapter-list label span{overflow-wrap:anywhere}
+.session-page :is(.voice-settings,.review-drawer-fields){display:flex;flex-direction:column;gap:18px}
+.session-page :is(.voice-settings label,.review-drawer-fields label,.exam-field){display:grid;grid-template-columns:minmax(110px,1fr) minmax(138px,1.18fr);font-size:14px;align-items:center;gap:9px;color:var(--ui-ink);margin:0}
+.session-page .plan-side :is(.app-select,input,.app-select-trigger){min-width:0;width:100%;font-size:14px}
+.session-page .plan-start{position:sticky;bottom:0;background:var(--ui-page);border-top:1px solid var(--ui-line);padding:17px 0 19px;margin-top:auto;z-index:2}
+.session-page .teacher-preview-list{overflow:visible}
+.session-page .teacher-preview-question{padding:17px 0;border-top:1px solid var(--ui-line)}
+.session-page .teacher-preview-question h3{font-size:15px;font-weight:500;line-height:1.7;margin-top:7px}
+.session-page .teacher-preview-question p{font-size:13px;line-height:1.7}
+.session-page .teacher-chapters{border:0;border-radius:6px;background:var(--ui-surface)}
+.session-page .review-chapter-menu{width:100%;position:relative}
+.session-page .review-chapter-trigger{width:100%;justify-content:flex-start;padding:10px 12px}
+.session-page .review-chapter-trigger span{margin-left:auto}
+.session-page .review-chapter-popover{max-width:100%;left:0;right:auto}
+.session-page .review-history-scroll,.session-page .teacher-round-list{max-width:none;overflow:auto;margin:0;padding:16px 0}
+.session-page .exam-preview{padding:24px 0}
+.session-page .exam-preview>.actions{justify-content:flex-end}
+.session-page .exam-segments{display:flex;gap:5px}
+.session-page .exam-segments button{color:var(--ui-muted);border:0}
+.session-page .exam-segments button.active{color:var(--ui-accent);background:var(--chosen)}
+.session-page.solving{padding:0}
+.live-desk{flex:1;min-height:0;display:flex;overflow:hidden;position:relative}
+.live-main,.live-aside{min-width:0;display:flex;flex-direction:column}
+.live-main{flex:1;padding:0 var(--gutter)}
+.session-page .live-bar{border-bottom:1px solid var(--ui-line);padding:19px 0;min-height:66px;white-space:nowrap;font-size:13px;color:var(--ui-muted)}
+.live-bar b{color:var(--ui-ink);font-size:15px;font-weight:600;margin-right:-10px}
+.live-bar .context{background:var(--ui-surface);padding:2px 7px;border-radius:4px}
+.live-bar .exam-clock{display:inline-flex;align-items:center;gap:8px;font-variant-numeric:tabular-nums;color:var(--ui-ink);font-size:16px;font-weight:600}
+.live-bar .exam-clock.amber{color:#bc7a1b}
+.session-page .live-main :is(.live-scroller,.review-content){
+  flex:1;overflow:auto;min-height:0;margin:0 calc(-1 * var(--gutter));background:none;
+  padding:clamp(21px,3.8vh,42px) var(--gutter) 32px
+}
+.session-page .review-sheet{width:100%;max-width:none;padding:0;margin:0;gap:20px}
+.session-page .live-main .review-question{padding:0;margin:0 0 24px;border:0}
+.session-page .live-main h2{font-size:clamp(19px,1.35vw,23px);font-weight:500;line-height:1.78;color:var(--ui-ink);overflow-wrap:anywhere;white-space:pre-wrap;margin:0 0 24px}
+.session-page .live-main :is(.eyebrow,.exam-question-top){font-size:13px;color:var(--ui-muted);font-weight:400;letter-spacing:0;margin:0 0 11px}
+.session-page .live-main :is(.exam-options,.choice-list){display:flex;flex-direction:column;gap:13px;margin:0;padding:0}
+.session-page .live-main :is(.exam-options,.choice-list) label{cursor:pointer;display:flex;flex-direction:row;align-items:baseline;gap:12px;min-height:59px;padding:15px 18px;border:1px solid var(--ui-line);color:var(--ui-ink);line-height:1.82;border-radius:7px;font-size:16px;font-weight:400}
+.session-page .live-main :is(.exam-options,.choice-list) input{margin:0 1px 0 0;width:17px;height:17px;position:relative;top:3px}
+.session-page .live-main :is(.exam-options,.choice-list) label:hover{background:var(--ui-surface)}
+.session-page .live-main :is(.exam-options,.choice-list) label.chosen{border-color:var(--ui-accent);background:color-mix(in srgb,var(--chosen) 75%,var(--ui-page))}
+.session-page .live-main :is(.exam-options,.choice-list) b{font-size:15px;font-weight:500}
+.session-page .review-answer:not(.submitted):has(.choice-list)>.panel-heading{display:none}
+.session-page .review-answer-layout,.session-page .review-answer{padding:0;border:0;background:transparent;min-width:0}
+.session-page .live-footer,.session-page .live-main .assessment-footer{padding:17px 0 19px;min-height:74px;background:var(--ui-page);border-top:1px solid var(--ui-line);flex:none;position:static;margin:0}
+.session-page .assessment-toolbar{width:100%;min-height:0;margin:0;padding:0;display:flex;justify-content:space-between;gap:10px;align-items:center}
+.session-page .assessment-submit span,.session-page .exam-navigation span,.session-page .assessment-position{display:none}
+.session-page .assessment-navigation,.session-page .exam-navigation{display:flex;align-items:center;gap:8px}
+.session-page :is(.assessment-navigation,.exam-navigation) button,.session-page .exam-flag-button{border-color:transparent;padding:6px 8px}
+.session-page .exam-flag-button.selected{color:var(--ui-accent)}
+.session-page .live-main .assessment-toolbar>.mastery-picker{width:auto;border:0;padding:0;margin-left:auto;flex:0 1 auto;gap:10px;flex-direction:row;align-items:center}
+.session-page .live-main .mastery-options{display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
+.session-page .live-main button.mastery-option{min-width:0;width:auto;min-height:36px;padding:6px 13px}
+.session-page .live-main .reference-toggle{padding-left:0;width:auto;border:0;color:var(--ui-muted);background:none}
+.session-page .live-main .assessment-toolbar{max-width:none;flex-wrap:nowrap}
+.session-page .live-main .assessment-navigation{flex:none}
+@media(max-width:1280px){.session-page .live-main .mastery-caption{display:none}}
+@media(max-width:1040px){.session-page .live-main button.mastery-option{padding-inline:6px}}
+@media(max-width:760px){.session-page .live-main .assessment-toolbar{flex-wrap:wrap}}
+.session-page .mastery-option{padding-inline:10px}
+.session-page .mastery-picker small{display:none}
+.live-aside{flex:0 0 clamp(306px,25vw,380px);padding:22px 24px;gap:16px;border-left:1px solid var(--ui-line);overflow:auto;background:var(--ui-page)}
+.live-aside header,.live-aside .aside-info{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.live-aside header span,.live-aside .aside-info{color:var(--ui-muted);font-variant-numeric:tabular-nums;font-size:13px}
+.live-aside :is(header,.aside-info) button{padding:4px 0;color:var(--ui-accent);background:transparent;border:0;min-height:28px}
+.live-aside .aside-info span{display:flex;align-items:center;gap:7px}
+.live-aside .board-title{border-top:1px solid var(--ui-line);padding:22px 0 0;margin-top:7px}
+.live-aside .search{display:flex;align-items:center;gap:8px;padding:0 10px;background:var(--ui-surface);border-radius:6px;color:var(--ui-muted)}
+.live-aside .search input{min-width:0;flex:1;border:0;background:none;font-size:13px}
+.live-aside .live-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:9px;overflow:auto;align-content:start;min-height:46px}
+.live-aside .live-grid button{min-height:38px;border-radius:5px;position:relative;padding:7px 0;font-size:14px;font-weight:400;font-variant-numeric:tabular-nums}
+.live-grid button.answered{background:var(--nav-bg)}
+.live-grid button.pending{text-decoration:underline;text-underline-offset:4px}
+.live-grid button.flagged svg{position:absolute;right:1px;top:2px;width:12px;height:12px;color:#bb7b20}
+.live-grid button:hover,.live-grid button.current{border-color:var(--ui-accent);background:var(--chosen);color:var(--ui-accent);font-weight:600}
+.session-page .show-board{display:none}
+@media(max-width:1120px){
+  .session-page:is(.review-page,.exam-page,.teacher-page){--gutter:22px}
+  .live-aside{padding:16px 18px;flex-basis:292px}
+  .session-page .mastery-caption,.session-page .save-label{display:none}
+  .session-page .plan-body{grid-template-columns:minmax(0,1fr) minmax(305px,1fr)}
+}
+@media(max-width:950px){
+  .session-page .show-board{display:inline-flex;padding:5px;border:0}
+  .live-aside{display:none}
+  .live-aside.shown{display:flex;width:min(350px,100%);position:absolute;inset:0 0 0 auto;z-index:5;box-shadow:-5px 0 22px #14203d12}
+  .live-aside button.show-board{padding:0}
+  .session-page .live-footer{gap:6px}
+}
+@media(max-width:750px){
+  .session-page .plan-body{display:block;overflow:auto}
+  .session-page :is(.plan-side,.plan-range){padding:20px 0;border:0;overflow:visible}
+  .session-page .live-main .assessment-toolbar{flex-wrap:wrap}
+}
+@media(max-height:770px){
+  .session-page .live-bar,.session-page .plan-head{padding:10px 0;min-height:52px}
+  .session-page .live-bar{padding:7px 0}
+  .session-page .plan-head h1{font-size:20px}
+  .session-page :is(.plan-range,.plan-side){gap:11px;padding-top:16px}
+  .session-page :is(.live-footer,.plan-start),.session-page .live-main .assessment-footer{padding:10px 0;min-height:57px}
+  .session-page .live-main :is(.live-scroller,.review-content){padding-top:16px;padding-bottom:12px}
+  .session-page .live-main h2{margin-bottom:16px}
+  .session-page .live-main :is(.exam-options,.choice-list){gap:10px}
+  .session-page .live-main :is(.exam-options,.choice-list) label{min-height:50px;padding:11px 16px}
+}

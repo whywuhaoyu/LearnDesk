@@ -1,0 +1,11 @@
+/** 背诵教师独立轮次的接口数据，不复用普通作答记录。 */
+import type {Question} from './types'
+export interface TeacherModelStatus {phase:string;enabled:boolean;ready:boolean;message?:string;model?:string}
+export interface TeacherConfig {generation:string;bank_id:string;chapters:string[];question_type:'all'|'short_answer'|'case_analysis';order:'sequential'|'random';confirmed_parts:{question_id:string;part_id:string}[];voice:'zf_001'|'zm_009';speed:number}
+export interface TeacherPreview {questions:{question_id:string;title:string;chapter:string;question_type:string;eligible:boolean;reason:string;parts:{part_id:string;title:string;eligible:boolean;reason:string;requires_confirmation:boolean}[]}[];eligible_units:number}
+export interface TeacherEvaluation {passed:boolean;valid:boolean;summary:string;hint:string;points:{index:number;status:string;reason:string;evidence:{attempt_id:string;quote:string}[]}[];errors:{id:string;attempt_id:string;quote:string;reason:string}[];corrections:{error_id:string;attempt_id:string;quote:string;previous_attempt_id:string;previous_quote:string;reason:string}[];uncertain:boolean}
+export interface TeacherAttempt {id:string;text:string;kind?:string;answer_epoch?:number;submitted_at?:string;created_at?:string;evaluation?:TeacherEvaluation|null;replaces_attempt_id?:string|null;replaced_by?:string|null}
+export interface TeacherItem {id:string;round_id:string;question_id:string;question_snapshot:Question;part_id:string;prompt:string;material:string;reference:string;criteria:{index:number;text:string}[];draft:string;revision:number;answer_epoch:number;status:'pending'|'passed'|'skipped'|'uncertain';attempts:TeacherAttempt[]}
+export interface TeacherRound {id:string;bank_id:string;status:'paused'|'active'|'completed'|'finished';phase:'paused'|'speaking'|'listening'|'evaluating'|'feedback'|'completed';index:number;queue:string[];voice:string;speed:number;message:string;created_at:string;finished_at?:string;config:TeacherConfig}
+export interface TeacherDetail {generation:string;round:TeacherRound;items:TeacherItem[];current_item_id:string|null;summary:{first_pass:number;supplemented_pass:number;skipped:number;uncertain:number;pending:number;passed_questions:number;total_questions:number}}
+export interface TeacherRounds {rounds:TeacherRound[];active_id?:string|null}
