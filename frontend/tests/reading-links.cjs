@@ -81,6 +81,23 @@ module.exports = async function readingLinks(page, shot) {
   const actions = reader.locator('.daily-clip')
   await actions.waitFor()
   await shot('reading-selection')
+  // 让选文靠近可视底边，工具栏应避开紧邻选文的标题。
+  await text.evaluate(p => {
+    const box = p.closest('.daily-page')
+    const selection = window.getSelection().getRangeAt(0).getBoundingClientRect()
+    box.scrollTop += selection.top - box.getBoundingClientRect().bottom + 32
+  })
+  await page.waitForFunction(() => {
+    const group = document.querySelector('.daily-clip')?.getBoundingClientRect()
+    const box = document.querySelector('.daily-page').getBoundingClientRect()
+    const range = window.getSelection().getRangeAt(0)
+    const start = range.startContainer
+    const heading = (start instanceof Element ? start : start.parentElement).closest('p').previousElementSibling
+    const title = heading.getBoundingClientRect()
+    return heading.matches('h2,h3,h4') && title.top > box.top && range.getBoundingClientRect().top > box.bottom - 48 &&
+      group && group.top >= box.top && group.bottom <= title.top
+  })
+  await shot('reading-selection-edge')
   await button('记问题', actions).click()
   const title = '回查演示 · 两次到场的学生是否相同？'
   await page.locator('textarea[placeholder*="可以稍后补充"]').fill(title)

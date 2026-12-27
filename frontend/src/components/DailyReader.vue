@@ -269,8 +269,14 @@ function placeSelectionBar(){
   const start=s.getRangeAt(0).startContainer
   const block=(start instanceof Element?start:start.parentElement)?.closest('p,ul,ol,blockquote,pre,table')
   const heading=block?.previousElementSibling
-  const coversHeading=heading?.matches('h1,h2,h3,h4,h5,h6')&&heading.getBoundingClientRect().bottom>root.top+above
-  const y=above>=6&&(!coversHeading||below>bottom)?above:Math.max(6,Math.min(below,bottom))
+  const title=heading?.matches('h1,h2,h3,h4,h5,h6')?heading.getBoundingClientRect():null
+  let y=above>=6?above:Math.max(6,Math.min(below,bottom))
+  if(title&&above>=6&&title.bottom>root.top+above){
+    // 窄窗底部没有下方空间时，保留小标题和选文的上下文。
+    const beforeTitle=title.top-root.top-bar.offsetHeight-9
+    if(below<=bottom)y=below
+    else if(beforeTitle>=6)y=beforeTitle
+  }
   const x=Math.max(6,Math.min((r.left+r.right)/2-root.left-bar.offsetWidth/2,box.clientWidth-bar.offsetWidth-6))
   barStyle.value={top:y+'px',left:x+'px',bottom:'auto',transform:'none'}
 }
