@@ -43,6 +43,7 @@ function publishPosition(){
 }
 function scrolled(){cancelAnimationFrame(scrollFrame);scrollFrame=requestAnimationFrame(publishPosition)}
 function selectionChanged(){
+  if(!positionReady||painting.value||loading.value||!hasText.value||lastShown.value?.page!==page.value)return
   const selection=window.getSelection()
   if(!selection||selection.isCollapsed)return
   const anchorInside=!!textLayer.value?.contains(selection.anchorNode),focusInside=!!textLayer.value?.contains(selection.focusNode)
@@ -59,6 +60,8 @@ async function paint(){
   // 仅成功绘制的页可以覆盖上一次可读位置。
   positionReady=false
   const sequence=++renderSequence,current=doc.value
+  // 清掉上一页可选择的文字，即使本页取字失败也不能把旧引文挂到新页。
+  textLayer.value.replaceChildren()
   const previous=renderTask;previous?.cancel();layer?.cancel();renderTask=null;layer=null
   if(previous)await previous.promise.catch(()=>{})
   if(sequence!==renderSequence||disposed)return
@@ -87,7 +90,10 @@ async function paint(){
     const results=await Promise.allSettled([draw(),text()])
     if(sequence!==renderSequence||disposed)return
     if(results[0].status==='rejected')throw results[0].reason
-    if(results[1].status==='rejected')hint.value='这一页的文字层未能载入，原文仍可阅读。'
+    if(results[1].status==='rejected'){
+      textLayer.value?.replaceChildren()
+      hint.value='这一页的文字层未能载入，原文仍可阅读。'
+    }
     await nextTick()
     if(sequence!==renderSequence||disposed)return
     if(scrollArea.value){restoring=true;scrollArea.value.scrollTop=pendingScroll;pendingScroll=0;restoring=false}
@@ -96,10 +102,20 @@ async function paint(){
   }catch(e){if(sequence===renderSequence&&!disposed&&(e as Error)?.name!=='RenderingCancelledException')error.value='这一页未能显示：'+errorText(e)}
   finally{if(sequence===renderSequence){painting.value=false;publishPosition()}}
 }
+// 分段加载的首个请求可能还未开始读取。先让 PDF.js 接管这个请求，再销毁旧文档。
+// 等待只发生在已脱离界面的旧任务中，新文档的显示与退出课堂都不等待它。
+async function releaseDocument(){
+  const task=loadTask
+  loadTask=null
+  renderTask?.cancel();layer?.cancel();renderTask=null;layer=null
+  if(!task)return
+  try{await task.promise}catch{/* 加载失败的任务也要释放 worker。 */}
+  await task.destroy().catch(()=>{})
+}
 async function load(){
   const sequence=++documentSequence;++renderSequence;++searchSequence
   lastShown.value=null;pendingQuote=props.initialQuote||'';pendingOccurrence=undefined;match.value=null;searching.value=false;positionReady=false
-  renderTask?.cancel();layer?.cancel();if(loadTask)await loadTask.destroy().catch(()=>{})
+  void releaseDocument()
   doc.value=null;outline.value=[];loading.value=true;positionReady=false;error.value='';hint.value='';clearSelection()
   page.value=Math.max(1,props.initialState.page||1);pageInput.value=page.value;zoom.value=Math.max(.25,Math.min(4,props.initialState.zoom||1));pendingScroll=Math.max(0,props.initialState.scroll||0)
   try{
@@ -109,7 +125,7 @@ async function load(){
     const task=pdfjs.getDocument({url:url.href,enableXfa:false,useWorkerFetch:false,BinaryDataFactory:LocalPdfResources,disableAutoFetch:true,disableStream:true})
     loadTask=task
     const result=await task.promise
-    if(sequence!==documentSequence||disposed){await task.destroy();return}
+    if(sequence!==documentSequence||disposed)return
     doc.value=result;page.value=Math.min(page.value,result.numPages);pageInput.value=page.value;loading.value=false;emit('ready',result.numPages)
     await nextTick();measure();await paint()
     // 目录属于附加内容，损坏的目录不阻塞正文。
@@ -127,14 +143,32 @@ async function load(){
     }catch{if(sequence===documentSequence)outline.value=[]}
   }catch(e){if(sequence===documentSequence&&!disposed){error.value=(e as Error)?.name==='PasswordException'?'此 PDF 受密码保护，请先导入可阅读的副本。':'文档未能载入：'+errorText(e);loading.value=false}}
 }
+function scaleScroll(ratio:number){
+  pendingScroll=(positionReady?scrollArea.value?.scrollTop||0:pendingScroll)*ratio
+}
 function measure(){
-  const width=Math.max(240,Math.floor((scrollArea.value?.clientWidth||host.value?.clientWidth||680)-(props.fitInset??48)))
-  if(Math.abs(width-baseWidth.value)>2){pendingScroll=scrollArea.value?.scrollTop||pendingScroll;baseWidth.value=width;return true}return false
+  const available=scrollArea.value?.clientWidth
+  if(!available)return false
+  const width=Math.max(240,Math.floor(available-(props.fitInset??48)))
+  if(Math.abs(width-baseWidth.value)<=2)return false
+  // 展开或收起讲义时，按同一页的相对位置恢复滚动，首次加载沿用原记录。
+  if(lastShown.value?.page===page.value)scaleScroll(width/baseWidth.value)
+  baseWidth.value=width
+  return true
 }
 function resize(){clearTimeout(resizeTimer);resizeTimer=setTimeout(()=>{if(measure())void paint()},120)}
-function changeZoom(value:number){const next=Math.max(.25,Math.min(4,Math.round(value*100)/100));if(next===zoom.value)return;const old=zoom.value;pendingScroll=(scrollArea.value?.scrollTop||0)*next/old;zoom.value=next;clearSelection();void paint()}
+function changeZoom(value:number){
+  const next=Math.max(.25,Math.min(4,Math.round(value*100)/100))
+  if(next===zoom.value)return
+  scaleScroll(next/zoom.value);zoom.value=next;clearSelection();void paint()
+}
 async function goTo(value:number,quote='',restore?:ReaderPosition,occurrence?:number){
-  if(!doc.value||!Number.isFinite(value))return false
+  if(!Number.isFinite(value))return false
+  if(!doc.value){
+    // 从课堂笔记或作答切换到另一份讲义时，可能仍在加载 PDF。
+    if(loading.value&&!restore&&!quote){page.value=pageInput.value=Math.max(1,Math.floor(value));pendingScroll=0}
+    return false
+  }
   const next=Math.max(1,Math.min(count.value,Math.floor(value)))
   if(next===page.value&&positionReady&&!restore){
     if(quote)highlightQuote(quote,occurrence)
@@ -148,7 +182,8 @@ async function goTo(value:number,quote='',restore?:ReaderPosition,occurrence?:nu
 function openSearch(){searchOpen.value=true;void nextTick(()=>{searchBox.value?.focus();searchBox.value?.select()})}
 function closeSearch(){searchOpen.value=false;++searchSequence;searching.value=false;highlights.value=[];hint.value=''}
 function searchKey(event:KeyboardEvent){
-  if(event.defaultPrevented||document.querySelector('[aria-modal="true"]')||host.value?.closest('[inert]'))return
+  if(event.defaultPrevented||!host.value?.getClientRects().length||document.querySelector('[aria-modal="true"]')||host.value.closest('[inert]'))return
+  if((event.target as HTMLElement)?.closest('video,audio,[role=separator]'))return
   const inInput=!!(event.target as HTMLElement)?.closest('input,textarea,select,[contenteditable=true]')
   if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='f'&&!inInput){
     event.preventDefault();openSearch()
@@ -204,10 +239,10 @@ watch(()=>props.url,()=>{void load()})
 watch(query,()=>{++searchSequence;searching.value=false;match.value=null;highlights.value=[];hint.value=''})
 watch(directory,()=>{void nextTick(resize)})
 onMounted(()=>{window.addEventListener('keydown',searchKey);observer=new ResizeObserver(resize);if(host.value)observer.observe(host.value);document.addEventListener('selectionchange',selectionChanged);void load()})
-onUnmounted(()=>{window.removeEventListener('keydown',searchKey);disposed=true;++documentSequence;++renderSequence;++searchSequence;observer?.disconnect();clearTimeout(resizeTimer);clearTimeout(highlightTimer);cancelAnimationFrame(scrollFrame);document.removeEventListener('selectionchange',selectionChanged);renderTask?.cancel();layer?.cancel();void loadTask?.destroy().catch(()=>{})})
+onUnmounted(()=>{window.removeEventListener('keydown',searchKey);disposed=true;++documentSequence;++renderSequence;++searchSequence;observer?.disconnect();clearTimeout(resizeTimer);clearTimeout(highlightTimer);cancelAnimationFrame(scrollFrame);document.removeEventListener('selectionchange',selectionChanged);void releaseDocument()})
 // 输入框会先显示目标页，只有成功绘制且已通知父组件的页才能建立书签。
 const pageReady=computed(()=>!loading.value&&!painting.value&&!error.value&&lastShown.value?.page===page.value)
-defineExpose({goTo,outline,pageReady,position:()=>lastShown.value??props.initialState})
+defineExpose({goTo,outline,pageReady,searchOpen,position:()=>lastShown.value??props.initialState})
 </script>
 
 <template>
@@ -219,9 +254,11 @@ defineExpose({goTo,outline,pageReady,position:()=>lastShown.value??props.initial
       <label class="pdf-page-input"><input v-model.number="pageInput" type="number" min="1" :max="count" aria-label="当前页码" :disabled="!doc" @change="jumpInput" @keydown.enter="jumpInput"/><span>/ {{count||'—'}}</span></label>
       <button class="icon" aria-label="下一页" data-tooltip="下一页" :disabled="page>=count||loading||painting" @click="goTo(page+1)"><ChevronRight/></button>
       <span class="pdf-toolbar-divider"/>
-      <button class="icon" aria-label="缩小" data-tooltip="缩小" :disabled="!doc||zoom<=.25" @click="changeZoom(zoom-.1)"><Minus/></button>
-      <button class="pdf-zoom" data-tooltip="恢复适合宽度" :disabled="!doc" @click="changeZoom(1)">{{Math.round(zoom*100)}}%</button>
-      <button class="icon" aria-label="放大" data-tooltip="放大 (Ctrl+滚轮)" :disabled="!doc||zoom>=4" @click="changeZoom(zoom+.1)"><Plus/></button>
+      <span class="pdf-scale" role="group" aria-label="按阅读区宽度缩放">
+        <button class="icon" aria-label="缩小" data-tooltip="缩小" :disabled="!doc||zoom<=.25" @click="changeZoom(zoom-.1)"><Minus/></button>
+        <button class="pdf-zoom" title="以阅读区宽度为 100%，点击恢复适合宽度" :disabled="!doc" @click="changeZoom(1)">{{zoom===1?'适合宽度':'适合宽度 × '+Math.round(zoom*100)+'%'}}</button>
+        <button class="icon" aria-label="放大" data-tooltip="放大 (Ctrl+滚轮)" :disabled="!doc||zoom>=4" @click="changeZoom(zoom+.1)"><Plus/></button>
+      </span>
       <span class="pdf-toolbar-divider"/>
       <button class="icon" :aria-pressed="nightFilter" :aria-label="nightFilter?'关闭夜间护眼':'开启夜间护眼'" :data-tooltip="nightFilter?'恢复原色':'夜间反色护眼'" :disabled="!doc" @click="toggleNightFilter"><Sun v-if="nightFilter"/><Moon v-else/></button>
       <button class="icon pdf-search-toggle" :aria-pressed="searchOpen" aria-label="查找全文" data-tooltip="查找全文 (Ctrl+F)" :disabled="!doc" @click="searchOpen?closeSearch():openSearch()"><Search/></button>
@@ -251,6 +288,7 @@ defineExpose({goTo,outline,pageReady,position:()=>lastShown.value??props.initial
 
 <style scoped>
 .pdf-reader{display:flex;flex-direction:column;min-width:0;min-height:0;height:100%;color:var(--ui-ink);background:var(--ui-surface)}
+.pdf-scale{display:inline-flex;align-items:center;gap:inherit;flex-shrink:0;white-space:nowrap}
 .pdf-toolbar,.pdf-search{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:8px 14px;min-height:48px;border-bottom:1px solid var(--ui-line);background:var(--reading-panel);flex-shrink:0;font-size:calc(12px * var(--font-scale))}
 .pdf-toolbar .icon,.pdf-search .icon,.pdf-directory .icon,.pdf-hint .icon{width:32px;min-height:32px;padding:6px;border-color:transparent;flex-shrink:0}.pdf-reader svg{width:16px;height:16px;flex-shrink:0}.pdf-toolbar-divider{height:18px;border-left:1px solid var(--ui-line);margin:0 4px}.pdf-page-input{display:flex;flex-direction:row;align-items:center;gap:7px;white-space:nowrap;color:var(--ui-muted)}.pdf-page-input input{width:54px;min-height:30px;padding:4px;text-align:center;font-size:inherit;appearance:textfield}.pdf-page-input input::-webkit-inner-spin-button{appearance:none}.pdf-toolbar .pdf-zoom{min-width:64px;padding:5px 8px;font-size:inherit;border-color:transparent}.pdf-search-toggle{margin-left:auto}.pdf-rendering{display:flex;align-items:center;gap:5px;color:var(--ui-muted)}.pdf-rendering svg,.spin{animation:pdf-spin 1s linear infinite}.pdf-search>input{flex:1;min-width:120px;font-size:inherit;padding:7px 10px}.pdf-search>button{font-size:inherit;padding:6px 9px}
 .pdf-body{display:flex;flex:1;min-height:0;min-width:0;position:relative}.pdf-directory{width:220px;max-width:70%;flex-shrink:0;display:flex;flex-direction:column;background:var(--reading-panel);border-right:1px solid var(--ui-line);font-size:calc(12px * var(--font-scale));z-index:3}.pdf-directory header{display:flex;align-items:center;justify-content:space-between;padding:8px 12px;border-bottom:1px solid var(--ui-line)}.pdf-directory>div{overflow:auto;min-height:0;padding:8px}.pdf-directory>div>button{display:flex;gap:12px;align-items:baseline;justify-content:space-between;width:100%;white-space:normal;font-size:inherit;line-height:1.6;padding:9px 10px;border:1px solid transparent;text-align:left;background:transparent}.pdf-directory button>span{min-width:0;overflow-wrap:anywhere}.pdf-directory small{color:var(--ui-muted);font-size:inherit}.pdf-directory .active{background:var(--ui-surface);border-color:var(--ui-line)}.pdf-directory p{padding:12px;color:var(--ui-muted);line-height:1.7}

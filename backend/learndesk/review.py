@@ -2,9 +2,11 @@
 import json
 import random
 
+from fastapi import HTTPException
+
 from .models import Answer, SUBJECTIVE_TYPES
 from .practice import answer_valid
-from .store import atomic_json, dumps, now, uid
+from .store import DraftConflict, atomic_json, dumps, now, uid
 
 
 def blank_item(prior_id=None):
@@ -33,8 +35,10 @@ def _put_item(db, round_id, question_id, value):
 
 def _active(db, round_id, method=None):
     value = _round(db, round_id)
-    if value['status'] != 'active' or (method and value['method'] != method):
-        raise ValueError('此轮次已结束或复习方式不匹配')
+    if value['status'] != 'active':
+        raise HTTPException(409, '复习轮次已结束或已另开新轮，请先核对旧轮次的记录。')
+    if method and value['method'] != method:
+        raise ValueError('复习方式不匹配')
     return value
 
 
@@ -134,15 +138,27 @@ def _journal_path(store, round_id, question_id):
 def save_draft(store, round_id, request):
     with store.lock:
         with store.transaction(request.generation) as db:
-            _active(db, round_id, 'written')
+            oral = request.note is not None
+            _active(db, round_id, 'oral' if oral else 'written')
             item = _item(db, round_id, request.question_id)
+            if oral and request.answer != Answer():
+                raise ValueError('口述复习只保存理解笔记，不接收书面答案')
             if item['attempt_id']:
-                raise ValueError('本题已提交，请开始下一轮再作答')
+                raise DraftConflict()
             if request.revision <= item['revision']:
-                return item
+                # 兼容旧客户端的迟到请求。带基准版本的客户端只接受同一内容的重放。
+                same = request.note == item['note'] if oral else request.answer.model_dump() == item['draft']
+                if request.expected_revision is None or (request.revision == item['revision'] and same):
+                    return item
+                raise DraftConflict()
+            if request.expected_revision is not None and request.expected_revision != item['revision']:
+                raise DraftConflict()
             # 先持久化恢复日志，再更新数据库；旧修订不能盖过新修订。
             atomic_json(_journal_path(store, round_id, request.question_id), dict(kind='review', round_id=round_id, **request.model_dump()))
-            item.update(draft=request.answer.model_dump(), revision=request.revision)
+            if oral:
+                item.update(note=request.note, revision=request.revision)
+            else:
+                item.update(draft=request.answer.model_dump(), revision=request.revision)
             _put_item(db, round_id, request.question_id, item)
             return item
 
@@ -168,12 +184,12 @@ def submit(store, round_id, request):
                 raise ValueError('提交标识已用于另一份答案')
             return attempt
         item = _item(db, round_id, request.question_id)
-        if item['attempt_id']:
-            raise ValueError('本题已经提交，请勿重复计数')
-        if request.revision < item['revision']:
-            raise ValueError('复习草稿版本已过期，请重新载入')
-        question = store.question(db, request.question_id)
         answer = request.answer.model_dump()
+        if (item['attempt_id'] or request.revision < item['revision']
+                or request.revision == item['revision'] and answer != item['draft']
+                or request.expected_revision is not None and request.expected_revision != item['revision']):
+            raise DraftConflict()
+        question = store.question(db, request.question_id)
         answer_valid(question, answer)
         progress = store.progress(db, request.question_id)
         previous = None
@@ -228,6 +244,8 @@ def rate(store, round_id, request):
     with store.transaction(request.generation) as db:
         value = _active(db, round_id)
         item = _item(db, round_id, request.question_id)
+        if request.expected_revision is not None and request.expected_revision != item['revision']:
+            raise DraftConflict()
         if value['method'] == 'oral':
             if not item['revealed']:
                 raise ValueError('请先看答案再做口头自评')

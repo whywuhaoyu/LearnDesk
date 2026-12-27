@@ -8,9 +8,17 @@ import threading
 from datetime import datetime, timezone
 from uuid import uuid4, UUID
 
-from .models import Question
+from fastapi import HTTPException
+from .models import Answer, Question
 
 SCHEMA_VERSION = 10
+
+
+class DraftConflict(HTTPException):
+    def __init__(self):
+        super().__init__(409, '作答版本冲突，请核对本页与已存作答。')
+
+
 def now():
     return datetime.now(timezone.utc).isoformat()
 
@@ -174,6 +182,10 @@ class Store:
             create_book_tables(db)
             from .courses import create_tables as create_course_tables
             create_course_tables(db)
+            from .daily import create_tables as create_daily_tables
+            create_daily_tables(db)
+            from .inquiry_store import create_tables as create_inquiry_tables
+            create_inquiry_tables(db)
             interrupt_book_questions(db)
             interrupt_pending(db)
             product = self.meta(db, 'product')
@@ -222,35 +234,30 @@ class Store:
     def put_progress(db, question_id, data):
         db.execute('INSERT INTO progress VALUES(?,?) ON CONFLICT(question_id) DO UPDATE SET data=excluded.data', (question_id, dumps(data)))
 
-    def journal(self, draft):
-        # 原子日志在 SQLite 确认前落盘，数据代次阻止恢复后重放旧内容。
-        with self.lock:
-            if self.generation() != draft.generation:
-                raise ValueError('数据代次已改变，请刷新页面')
-            self.question_id_check(draft.question_id)
+    def save_draft(self, draft):
+        with self.transaction(draft.generation) as db:
+            self.question(db, draft.question_id)
+            progress = self.progress(db, draft.question_id)
+            revision = max(progress['revision'], progress['committed_revision'])
+            if draft.revision <= revision or draft.expected_revision not in (None, revision):
+                if (progress['editing'] and revision > progress['committed_revision'] and
+                        draft.answer == Answer.model_validate(progress['draft']) and draft.peeked == progress['peeked']):
+                    return progress
+                raise DraftConflict()
+            # 先校验数据库版本及尚未入库的恢复日志，再在同一写事务内落盘。
             file = self.directory / 'journal' / (draft.question_id.replace(':', '_') + '.json')
             if file.exists():
                 previous = json.loads(file.read_text(encoding='utf-8'))
-                if previous.get('revision', 0) > draft.revision:
-                    return
+                if previous.get('generation') == draft.generation:
+                    if previous.get('question_id') != draft.question_id:
+                        raise ValueError('练习恢复日志标识冲突，原日志已保留')
+                    if previous['revision'] > draft.revision or (previous['revision'] == draft.revision and
+                            (Answer.model_validate(previous['answer']) != draft.answer or previous.get('peeked', False) != draft.peeked)):
+                        raise DraftConflict()
             atomic_json(file, draft.model_dump())
-
-    def question_id_check(self, question_id):
-        with self.transaction() as db:
-            self.question(db, question_id)
-
-    def save_draft(self, draft):
-        with self.lock:
-            return self._save_draft(draft)
-
-    def _save_draft(self, draft):
-        self.journal(draft)
-        with self.transaction(draft.generation) as db:
-            progress = self.progress(db, draft.question_id)
-            if draft.revision > max(progress['revision'], progress['committed_revision']):
-                progress.update(draft=draft.answer.model_dump(), revision=draft.revision,
-                                editing=True, peeked=draft.peeked)
-                self.put_progress(db, draft.question_id, progress)
+            progress.update(draft=draft.answer.model_dump(), revision=draft.revision,
+                            editing=True, peeked=draft.peeked)
+            self.put_progress(db, draft.question_id, progress)
             return progress
 
     def recover_journal(self):
@@ -267,9 +274,11 @@ class Store:
                     draft = ExamDraft.model_validate({k: v for k, v in raw.items() if k not in ('kind', 'exam_id', 'saved_at')})
                     if draft.generation == self.generation():
                         with self.transaction() as db:
-                            exists = db.execute('SELECT 1 FROM exam_items WHERE exam_id=? AND question_id=?', (raw['exam_id'], draft.question_id)).fetchone()
-                        if exists:
-                            save_draft(self, raw['exam_id'], draft)
+                            item = db.execute('SELECT data FROM exam_items WHERE exam_id=? AND question_id=?', (raw['exam_id'], draft.question_id)).fetchone()
+                        if item:
+                            revision = json.loads(item[0])['revision']
+                            if draft.revision > revision or (draft.revision == revision and file.name.startswith('native-')):
+                                save_draft(self, raw['exam_id'], draft)
                 elif raw.get('kind') == 'review':
                     from .review import save_draft
                     draft = ReviewDraft.model_validate({key: value for key, value in raw.items() if key not in ('kind', 'round_id')})
@@ -284,11 +293,19 @@ class Store:
                 else:
                     draft = Draft.model_validate(raw)
                     if draft.generation == self.generation():
-                        self.save_draft(draft)
-            except Exception as error:
-                # 不删除异常日志，供人工恢复；正常题目仍可打开。
+                        with self.read() as db:
+                            progress = self.progress(db, draft.question_id)
+                        revision = max(progress['revision'], progress['committed_revision'])
+                        if draft.revision > revision or (file.name.startswith('native-') and
+                                draft.revision == revision > progress['committed_revision']):
+                            self.save_draft(draft)
+            except DraftConflict:
                 with self.transaction() as db:
-                    self.set_meta(db, 'recovery_notice', f'部分草稿恢复日志无法读取，原文件已保留：{file.name}。{error}')
+                    self.set_meta(db, 'recovery_notice', f'恢复草稿与已存作答冲突，未覆盖作答。已保留恢复文件 {file.name}。')
+            except Exception:
+                # 校验异常可能含草稿原文，只显示定位恢复文件所需的提示。
+                with self.transaction() as db:
+                    self.set_meta(db, 'recovery_notice', f'部分草稿恢复日志无法读取，原文件已保留。请核对 {file.name}。')
 
     def bank_data(self, bank_id):
         if not bank_id:

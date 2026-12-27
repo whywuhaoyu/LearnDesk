@@ -1,7 +1,7 @@
 """练习提交、历史和进度变更。"""
 import json
 from .models import Question, Answer, SUBJECTIVE_TYPES
-from .store import dumps, now, uid, empty_progress
+from .store import DraftConflict, dumps, now, uid, empty_progress
 
 
 def points(question):
@@ -33,15 +33,19 @@ def submit(store, request):
         existing = db.execute('SELECT data FROM attempts WHERE id=?', (request.submission_id,)).fetchone()
         if existing:
             previous = json.loads(existing[0])
-            if previous['question_id'] != request.question_id or Answer.model_validate(previous['answer']).model_dump() != request.answer.model_dump():
+            if (previous['question_id'] != request.question_id or Answer.model_validate(previous['answer']) != request.answer or
+                    previous.get('peeked', False) != request.peeked):
                 raise ValueError('提交标识已用于另一份答案，请重新载入')
             return previous
         question = store.question(db, request.question_id)
         answer = request.answer.model_dump()
         answer_valid(question, answer)
         progress = store.progress(db, request.question_id)
-        if request.revision < progress['revision'] or request.revision <= progress['committed_revision']:
-            raise ValueError('当前答案版本已过期，请重新载入后核对')
+        if (request.expected_revision not in (None, progress['revision']) or
+                request.revision < progress['revision'] or request.revision <= progress['committed_revision'] or
+                request.revision == progress['revision'] and
+                (request.answer != Answer.model_validate(progress['draft']) or request.peeked != progress['peeked'])):
+            raise DraftConflict()
         previous = None
         if progress.get('last_id'):
             row = db.execute('SELECT data FROM attempts WHERE id=?', (progress['last_id'],)).fetchone()

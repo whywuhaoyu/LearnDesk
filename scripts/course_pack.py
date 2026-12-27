@@ -13,6 +13,8 @@ def build(root, output):
     names = {'course.json'}
     for unit in course['units']:
         for lesson in unit['lessons']:
+            if lesson.get('bank_ids') or lesson.get('question_ids') or any(r.get('ref') for r in lesson.get('resources', [])):
+                raise ValueError('课程包不能直接指定本机题库、资料或教材')
             for resource in lesson.get('resources', []):
                 name = resource.get('file')
                 if name:

@@ -17,7 +17,7 @@ def unpack(imports, context, archive):
         raise ValueError('这不是标准题库包：缺少 question-bank.json')
     content = json.loads(archive.read('question-bank.json'))
     if content.get('format') != 'learndesk-question-bank' or content.get('version') not in (1, 2):
-        raise ValueError('不是受支持的 LearnDesk 题库包')
+        raise ValueError('请选择知习支持的题库包')
     assets = content.get('assets', [])
     if not isinstance(assets, list) or any(not isinstance(e, dict) or not isinstance(e.get('path'), str) or not re.fullmatch(r'[a-fA-F0-9]{64}', e.get('sha256', '')) for e in assets):
         raise ValueError('附件清单需包含文件路径和 SHA256')

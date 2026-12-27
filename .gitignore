@@ -1,4 +1,7 @@
 /.local/
+/.qa/
+# 含本机路径和设计交接信息的私人开发记录
+/docs/知习学习路径与验收.md
 /.venv/
 /.dev-data/
 /build/

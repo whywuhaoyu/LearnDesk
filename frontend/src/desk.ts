@@ -2,15 +2,37 @@
  * @author why
  */
 import {computed,reactive,ref} from 'vue'
-import {api,native} from './api'
+import {api,ApiError,native} from './api'
+import {protectDraft} from './studyDrafts'
 import {createSpeech} from './speech'
 import {createTeacher} from './teacher'
 import type {TeacherModelStatus} from './teacher-types'
 import {blankSession,copy,emptyProgress,kinds,ratings,needsReview,type Answer,type Attempt,type Bank,type Job,type Question,type Progress,type Session,type Mastery} from './types'
 
+export type PendingWrite<T>={payload:T;uncertain?:T}
+export const draftConflict=(error:unknown)=>error instanceof ApiError&&error.status===409&&error.message.startsWith('作答版本冲突')
+export const uncertainWrite=(error:unknown)=>error instanceof ApiError&&(!error.responseComplete||(error.status??0)>=500)
+
+// 回执丢失时先重放原请求。请求在途时新输入的内容只能接在已确认的版本之后。
+export async function savePending<T extends {revision:number;expected_revision:number},R>(
+  entry:PendingWrite<T>,write:(payload:T)=>Promise<R>,revision:(result:R)=>number
+){
+  for(;;){
+    const sent=entry.uncertain??entry.payload
+    let result:R
+    try{result=await write(sent)}
+    catch(error){entry.uncertain=uncertainWrite(error)?sent:undefined;throw error}
+    entry.uncertain=undefined
+    if(entry.payload===sent)return result
+    const confirmed=revision(result)
+    entry.payload={...entry.payload,expected_revision:confirmed,revision:confirmed+1}
+  }
+}
+
 export function createDesk(){
   const page=ref('home'),reviewMode=ref(false),examMode=ref(false),teacherMode=ref(false),banks=ref<Bank[]>([]),bankId=ref(''),generation=ref(''),dataRoot=ref('')
   let examFlush:()=>Promise<void>=async()=>{}
+  const examVerifying=ref(false)
   const bankRevision=ref(0)
   let reviewFlush:()=>Promise<void>=async()=>{}
   let materialsFlush:()=>Promise<void>=async()=>{}
@@ -20,8 +42,11 @@ export function createDesk(){
   const ttsStatus=ref<TeacherModelStatus>({phase:'disabled',enabled:false,ready:false})
   const ai=reactive({enabled:true,auto_apply:false,model:'qwen3:4b'})
   const dialog=ref<{title:string;text:string;confirm:string;danger:boolean;input:boolean;value:string}|null>(null)
-  type PendingDraft={generation:string;question_id:string;revision:number;answer:Answer;peeked:boolean}
-  const unsaved=new Map<string,PendingDraft>(),recovered=new Set<string>()
+  type PendingDraft={generation:string;question_id:string;revision:number;expected_revision:number;answer:Answer;peeked:boolean}
+  const unsaved=new Map<string,PendingWrite<PendingDraft>>(),recovered=new WeakSet<PendingDraft>()
+  protectDraft('练习作答',()=>unsaved.size?[...unsaved.values()].flatMap(({payload:{answer}})=>
+    [answer.text,...Object.values(answer.parts||{}),(answer.choices||[]).join('、')]):undefined)
+  const practiceConflict=ref<{id:string;saved?:Progress}|null>(null)
   let resolveDialog:(value:string|boolean|null)=>void=()=>{}
   let timer:ReturnType<typeof setTimeout>|undefined,serial=Promise.resolve(),sessionSerial=Promise.resolve()
   let pendingId='',jobSignature='',loadNumber=0
@@ -55,7 +80,13 @@ export function createDesk(){
       if(exams.active_id)throw new Error('当前有进行中的考试，请先完成考试，再开始背诵教师。')
     }
   })
-  const safe=async(fn:()=>Promise<unknown>)=>{try{return await fn()}catch(e){notify(e instanceof Error?e.message:String(e));return null}}
+  const safe=async(fn:()=>Promise<unknown>)=>{
+    try{return await fn()}catch(e){
+      // 冲突卡片会同时展示两份作答和处理选项。全局通知会在核对成功后、甚至换题后继续显示。
+      if(!draftConflict(e))notify(e instanceof Error?e.message:String(e))
+      return null
+    }
+  }
   // 用户状态变更期间锁定界面；后台自动草稿保存不会锁定输入。
   const run=async(fn:()=>Promise<unknown>)=>{if(busy.value)return null;busy.value=true;try{return await safe(fn)}finally{busy.value=false}}
   const current=computed(()=>questions.value.find(q=>q.id===session.value.queue[session.value.index]))
@@ -70,10 +101,18 @@ export function createDesk(){
 
   async function init(){
     const data=await api('/bootstrap')
+    if(generation.value&&generation.value!==data.generation&&unsaved.size)throw new Error('数据已切换，原来的练习草稿仍留在本页，请先核对。')
     if(generation.value&&generation.value!==data.generation||bankId.value!==data.selected_bank)teacher.reset()
     banks.value=data.banks;generation.value=data.generation;dataRoot.value=data.data_root;Object.assign(ai,data.ai,{auto_apply:false})
     if(data.notice)notice.value=data.notice
-    bankId.value=data.selected_bank;await loadBank();await poll(true)
+    bankId.value=data.selected_bank
+    try{await loadBank()}
+    catch(error){
+      // 题库尚未读全时不能把旧会话写进刚切换的库。
+      bankId.value='';session.value=blankSession('');questions.value=[];attempts.value=[]
+      throw error
+    }
+    await safe(()=>poll(true))
     void safe(async()=>{aiStatus.value=await api('/ai/status')})
   }
   async function refreshBankMetadata(){
@@ -114,7 +153,7 @@ export function createDesk(){
     if(!keepSession)bankRevision.value++
   }
   async function saveSession(){
-    if(!session.value.bank_id)return
+    if(!session.value.bank_id||session.value.bank_id!==bankId.value)return
     const payload={generation:generation.value,session:copy(session.value)}
     const task=sessionSerial.catch(()=>{}).then(async()=>{await api('/sessions',payload)})
     sessionSerial=task;await task
@@ -132,34 +171,79 @@ export function createDesk(){
     await teacher.pauseAndFlush();await speech.stop()
     await examFlush();await reviewFlush();await flush();await saveSession();bankId.value=id;teacher.reset();await loadBank();await saveSession();pendingId=''
   }
+  function queueDraft(id:string,r:Progress){
+    const entry=unsaved.get(id),base=entry?.payload.expected_revision??r.revision
+    const payload={generation:generation.value,question_id:id,expected_revision:base,revision:base+1,answer:copy(r.draft),peeked:r.peeked}
+    if(entry)entry.payload=payload
+    else unsaved.set(id,{payload})
+    pendingId=''
+  }
   function edit(answer:Answer,peeked=record.value.peeked,fromSpeech=false){
     if(busy.value&&!fromSpeech)return
     const q=current.value;if(!q)return
     const r=copy(progress[q.id]||emptyProgress())
-    r.draft=copy(answer);r.peeked=peeked;r.revision++;r.editing=true;progress[q.id]=r
-    unsaved.set(q.id,{generation:generation.value,question_id:q.id,revision:r.revision,answer:copy(r.draft),peeked:r.peeked})
-    pendingId='';saveState.value='正在保存…'
+    r.draft=copy(answer);r.peeked=peeked;r.editing=true;progress[q.id]=r
+    queueDraft(q.id,r)
+    if(practiceConflict.value)return
+    saveState.value='正在保存…'
     if(timer)clearTimeout(timer)
     timer=setTimeout(()=>void safe(flush),300)
   }
   async function flush(){
     if(timer)clearTimeout(timer)
-    const payloads=[...unsaved.values()].map(copy)
-    if(!payloads.length){await serial;return}
     const task=serial.catch(()=>{}).then(async()=>{
-      for(const payload of payloads){
+      if(practiceConflict.value)throw new Error('请先核对练习中的两份作答，本页输入仍保留。')
+      for(const [id,entry] of unsaved){
+        if(generation.value!==entry.payload.generation)throw new Error('数据已切换，旧草稿无法写入当前题库。')
         try{
-          await api('/drafts',payload)
-          if(unsaved.get(payload.question_id)?.revision===payload.revision)unsaved.delete(payload.question_id)
-          if(generation.value===payload.generation)saveState.value=unsaved.size?'正在保存…':'已保存'
+          const result=await savePending(entry,payload=>api<Progress>('/drafts',payload),saved=>saved.revision)
+          if(generation.value!==entry.payload.generation||unsaved.get(id)!==entry)continue
+          progress[id]={...progress[id],...result}
+          unsaved.delete(id)
+          saveState.value=unsaved.size?'正在保存…':'已保存'
         }catch(error){
+          if(draftConflict(error)){await readPracticeConflict(id);throw error}
           saveState.value='保存失败'
-          try{await native('save_recovery',{draft:payload});recovered.add(payload.generation+':'+payload.question_id+':'+payload.revision);saveState.value='已写入恢复日志，等待恢复'}catch{}
+          const payload=entry.payload
+          if(uncertainWrite(error))try{
+            await native('save_recovery',{draft:payload})
+            // 旧请求结果不明且又有新输入时，单靠最新日志无法确定可安全接写的版本。
+            if(entry.uncertain===payload){
+              recovered.add(payload)
+              if(entry.payload===payload)saveState.value='已写入恢复日志，等待恢复'
+            }
+          }catch{}
           throw error
         }
       }
     })
     serial=task;await task
+  }
+  async function readPracticeConflict(id:string){
+    const bank=bankId.value,gen=generation.value
+    practiceConflict.value={id};saveState.value='作答有冲突'
+    const data=await api('/banks/'+bank)
+    if(gen!==generation.value||bank!==bankId.value||practiceConflict.value?.id!==id)return
+    if(!data.questions.some((q:Question)=>q.id===id))throw new Error('本题已移除，请先复制保留本页作答。')
+    practiceConflict.value.saved=data.progress[id]||emptyProgress()
+  }
+  async function resolvePracticeConflict(keepLocal:boolean){
+    const conflict=practiceConflict.value
+    if(!conflict||!conflict.saved||conflict.id!==current.value?.id)return
+    await speech.stop()
+    const {id,saved}=conflict
+    if(!await ask(keepLocal?'保存本页作答':'采用已存作答',keepLocal?'用本页内容替换已存草稿，已提交的历史记录保留。':'本页尚未保存的输入将被替换。',keepLocal?'保存本页作答':'采用已存作答',true))return
+    if(practiceConflict.value!==conflict||id!==current.value?.id)return
+    if(!keepLocal){
+      const history=await api<Attempt[]>('/attempts?bank_id='+bankId.value)
+      attempts.value=history
+      progress[id]=saved;unsaved.delete(id);pendingId='';practiceConflict.value=null;saveState.value='已保存'
+      return
+    }
+    const local=copy(progress[id])
+    progress[id]={...saved,draft:local.draft,peeked:local.peeked||saved.peeked,editing:true}
+    unsaved.delete(id);queueDraft(id,progress[id]);practiceConflict.value=null
+    await flush()
   }
   async function jump(index:number){
     await speech.stop()
@@ -180,7 +264,12 @@ export function createDesk(){
     const r=copy(progress[question.id]||emptyProgress());if(!r.editing)return
     pendingId||=crypto.randomUUID()
     const revision=Math.max(r.revision,r.committed_revision+1)
-    const result=await api<Attempt>('/attempts',{generation:generation.value,question_id:question.id,revision,answer:r.draft,peeked:r.peeked,submission_id:pendingId})
+    let result:Attempt
+    try{result=await api<Attempt>('/attempts',{generation:generation.value,question_id:question.id,expected_revision:r.revision,revision,answer:r.draft,peeked:r.peeked,submission_id:pendingId})}
+    catch(error){
+      if(draftConflict(error)){queueDraft(question.id,r);await readPracticeConflict(question.id)}
+      throw error
+    }
     if(!session.value.round_submitted.includes(question.id))session.value.round_submitted.push(question.id)
     await saveSession();await loadBank(true);pendingId='';saveState.value='已保存'
     if(result.review_notice)notify(result.review_notice)
@@ -287,10 +376,10 @@ export function createDesk(){
     notify('本轮顺序已重新打乱，从第一题开始；草稿和作答记录已保留。')
   }
   async function weakRound(){
-    session.value.range='weak'
     const ids=rangeQuestions.value.filter(q=>needsReview(progress[q.id]?.mastery)).map(q=>q.id)
-    if(ids.length&&!await repeat(ids,'盲答待巩固题'))return
-    await buildQueue();session.value.blind=true;await saveSession()
+    if(!ids.length){notify('当前范围没有待巩固题，已保留原练习进度。');return}
+    if(!await repeat(ids,'盲答待巩固题'))return
+    await buildQueue({range:'weak'});session.value.blind=true;await saveSession()
   }
   async function repeatChapter(chapter:string){
     const ids=questions.value.filter(q=>q.chapter===chapter&&!q.archived).map(q=>q.id)
@@ -302,8 +391,8 @@ export function createDesk(){
   async function peek(){
     await speech.stop()
     const q=current.value;if(!q)return
-    const r=copy(record.value);r.peeked=true;r.revision++;progress[q.id]=r
-    unsaved.set(q.id,{generation:generation.value,question_id:q.id,revision:r.revision,answer:copy(r.draft),peeked:true})
+    const r=copy(record.value);r.peeked=true;progress[q.id]=r
+    queueDraft(q.id,r)
     await flush()
   }
   async function clear(ids:string[],label:string){
@@ -319,9 +408,9 @@ export function createDesk(){
     await materialsFlush()
     await teacher.pauseAndFlush();await speech.stop()
     try{await examFlush();await reviewFlush();await flush();await saveSession()}catch(error){
-      if(saveState.value.includes('保存失败'))throw error
+      if(saveState.value.includes('保存失败')||saveState.value==='作答有冲突'||saveState.value==='本页有未入卷草稿')throw error
       const entries=[...unsaved.values()]
-      if(entries.length&&entries.every(p=>recovered.has(p.generation+':'+p.question_id+':'+p.revision))){
+      if(!practiceConflict.value&&entries.length&&entries.every(p=>recovered.has(p.payload))){
         if(!await ask('草稿已写入恢复日志','数据库暂不可用，草稿已保存到本机恢复日志。下次打开核对修订号后恢复。是否退出？','保留恢复日志并退出'))return
         try{await api('/shutdown',{})}catch{}
         await native('finish_exit');return
@@ -335,6 +424,6 @@ export function createDesk(){
     if(activeJobs.value.length&&!await ask('还有后台任务','当前有 '+activeJobs.value.length+' 个解析或评阅任务。可取消任务并退出；导入任务下次可继续。','取消任务并退出'))return
     await api('/shutdown',{});await native('finish_exit')
   }
-  return {speech,teacher,ttsStatus,page,reviewMode,examMode,teacherMode,bankRevision,banks,bankId,generation,dataRoot,questions,progress,session,attempts,jobs,saveState,notice,busy,aiStatus,ai,dialog,ask,closeDialog,notify,run,safe,current,record,latest,chapters,availableKinds,rangeQuestions,stats,activeJobs,status,init,refreshBankMetadata,loadBank,saveSession,switchBank,edit,flush,jump,next,submit,rateAndNext,refreshProgress,poll,repeat,repeatRound,buildQueue,reshuffle,weakRound,repeatChapter,peek,clear,close,get examFlush(){return examFlush},set examFlush(value:()=>Promise<void>){examFlush=value},get reviewFlush(){return reviewFlush},set reviewFlush(value:()=>Promise<void>){reviewFlush=value},get materialsFlush(){return materialsFlush},set materialsFlush(value:()=>Promise<void>){materialsFlush=value},get readingFlush(){return readingFlush},set readingFlush(value:()=>Promise<void>){readingFlush=value}}
+  return {examVerifying,practiceConflict,readPracticeConflict,resolvePracticeConflict,speech,teacher,ttsStatus,page,reviewMode,examMode,teacherMode,bankRevision,banks,bankId,generation,dataRoot,questions,progress,session,attempts,jobs,saveState,notice,busy,aiStatus,ai,dialog,ask,closeDialog,notify,run,safe,current,record,latest,chapters,availableKinds,rangeQuestions,stats,activeJobs,status,init,refreshBankMetadata,loadBank,saveSession,switchBank,edit,flush,jump,next,submit,rateAndNext,refreshProgress,poll,repeat,repeatRound,buildQueue,reshuffle,weakRound,repeatChapter,peek,clear,close,get examFlush(){return examFlush},set examFlush(value:()=>Promise<void>){examFlush=value},get reviewFlush(){return reviewFlush},set reviewFlush(value:()=>Promise<void>){reviewFlush=value},get materialsFlush(){return materialsFlush},set materialsFlush(value:()=>Promise<void>){materialsFlush=value},get readingFlush(){return readingFlush},set readingFlush(value:()=>Promise<void>){readingFlush=value}}
 }
 export type Desk=ReturnType<typeof createDesk>

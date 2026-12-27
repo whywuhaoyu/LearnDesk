@@ -1,13 +1,15 @@
 <div align="center">
 
+<img src="desktop/loading/icon.svg" width="68" alt="" />
+
 # 知习 LearnDesk
 
-**把视频、讲义、笔记和练习放在同一节课里**
+**沿着课程学下去，也能从每天的一个新问题出发**
 
-Windows 桌面 · 本地优先 · 多科目编排 · 时间点笔记 · 题库与复习
+Windows 桌面 · 本地优先 · 系统课程 · 时间点笔记 · 每日阅读 · 练习与回顾
 
 [![CI](https://github.com/whywuhaoyu/LearnDesk/actions/workflows/ci.yml/badge.svg)](https://github.com/whywuhaoyu/LearnDesk/actions/workflows/ci.yml)
-[![预览版本](https://img.shields.io/badge/version-v0.1.0-5d6b57?style=flat-square&labelColor=252a25)](docs/releases/v0.1.0.md)
+[![当前版本](https://img.shields.io/badge/version-v0.2.0-5d6b57?style=flat-square&labelColor=252a25)](docs/releases/v0.2.0.md)
 [![平台](https://img.shields.io/badge/platform-Windows%20x64-396794?style=flat-square&labelColor=252a25)](BUILD.md)
 [![下载](https://img.shields.io/github/downloads/whywuhaoyu/LearnDesk/total?label=downloads&style=flat-square&labelColor=252a25&color=6c5b7b)](https://github.com/whywuhaoyu/LearnDesk/releases)
 [![许可](https://img.shields.io/badge/license-MIT-815f36?style=flat-square&labelColor=252a25)](LICENSE)
@@ -17,6 +19,8 @@ Windows 桌面 · 本地优先 · 多科目编排 · 时间点笔记 · 题库�
 <br />
 
 <img src="docs/assets/hero-showcase.png" alt="知习今日学习，继续观看人工智能基础，右侧可直达讲义和 Java 技术实战" width="100%" />
+
+<sub>截图和动图展示 v0.1.0 的示例课程。新版导航、问题探索和学习回顾见 <a href="docs/个人问题与学习回顾.md">v0.2.0 操作指南</a>。</sub>
 
 </div>
 
@@ -29,6 +33,16 @@ Windows 桌面 · 本地优先 · 多科目编排 · 时间点笔记 · 题库�
 **想先走一遍完整流程，选「添加 AI 入门和 Java 实践示例」。** 打开「人工智能基础」第 2 节，试试看能不能从“我迟到了”推断出“公交晚点”。短片、24 页讲义和随堂题都在本机，关掉网络也能学。
 
 全新安装从空库开始。下图的课程进度、笔记和作答使用演示数据。
+
+## 每天留几分钟给新问题
+
+「今天」提供 5、10、20、30、60 分钟和「不限」。按剩余阅读时间、实际小节和复习记录挑一件事，随时可以直接继续课程。课外阅读和课堂进度各自保留。
+
+在「每日阅读」连接已有的 `00-每日阅读.md`。可以先做预测，也可以直接读。沿目录、摘录和文中说明回到原段落。题解就绪后再做三道检验题。到「学习回顾 → 认知档案」区分独立首答、用过提示的复答和自己记下的疑问。写作任务需要另外配置，阅读无需启动模型。
+
+遇到没想明白的地方，用 Ctrl + Shift + Q 记下问题。以后读到相关内容，可以核对原段、加入证据、比较前后两次判断，再用自己的话保存解释。按 Ctrl + K 可以检索问题、文章和资料。每周从「学习回顾」选出想保留的内容，预览后再导出。
+
+参阅[五分钟体验与十个常用入口](docs/个人问题与学习回顾.md)、[使用说明](docs/使用说明.md)和[每日阅读与隐私](docs/数据与隐私.md#每日阅读与写作任务)。
 
 ## 一边看课，一边对照讲义
 
@@ -80,15 +94,15 @@ Java 技术实战共 4 个单元、16 节课。先处理一个模拟接口的参
 
 ## 下载与安装
 
-1. 在 [GitHub Releases](https://github.com/whywuhaoyu/LearnDesk/releases) 选择标有 **Pre-release** 的 v0.1.0，下载 `LearnDesk-v0.1.0-windows-x64.zip` 和同版本的 `SHA256SUMS.txt` 校验文件。
+1. 到 [v0.2.0 发布页](https://github.com/whywuhaoyu/LearnDesk/releases/tag/v0.2.0) 下载 `LearnDesk-v0.2.0-windows-x64.zip` 和 `LearnDesk-v0.2.0-SHA256SUMS.txt`。升级前先创建完整备份，保留原程序和数据目录配置。
 2. 在 PowerShell 中执行下方命令，与校验文件中 ZIP 对应行的 SHA-256 比对。
 3. 把压缩包完整解压到新目录，保留 `backend` 和 `third-party`。启动 `LearnDesk.exe`，程序会自动启动本机服务。
 
 ```powershell
-Get-FileHash .\LearnDesk-v0.1.0-windows-x64.zip -Algorithm SHA256
+Get-FileHash .\LearnDesk-v0.2.0-windows-x64.zip -Algorithm SHA256
 ```
 
-需要 Windows x64 和 Microsoft Edge WebView2 Runtime。发布包无需另装 Python、Node.js 或 Rust。预览版没有代码签名，第一次使用建议先试用示例，升级前请备份自己的数据。
+需要 Windows x64 和 Microsoft Edge WebView2 Runtime。便携包无需另装 Python、Node.js 或 Rust。本版没有 Windows 代码签名。若旧版使用了 `learndesk.env`，请先核对并沿用原配置，完整步骤见[版本说明](docs/releases/v0.2.0.md)。
 
 用不上示例课时，可直接新建科目或导入 `.learncourse` 文件。示例中的演示短片没有配音。外部课程视频、整套个人学习路线和本地模型不随程序分发。
 

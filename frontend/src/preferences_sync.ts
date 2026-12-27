@@ -1,58 +1,48 @@
-/** 将核心本地界面偏好与书架标记同步至 SQLite（随本机完整 ZIP 备份与恢复持久化）。 */
+/** 书架标记和阅读排版属于当前学习库。恢复备份后只使用该库的值。 */
 import {api} from './api'
 
-const SYNCED_KEYS = [
-  'learndesk.shelf.markers',
-  'learndesk.reading.display',
-  'learndesk.reading.layouts',
-  'learndesk.navigation-order',
-  'learndesk.navigation-layout',
-  'learndesk.sidebar-collapsed',
-  'learndesk.corner-style',
-  'learndesk.corner-custom',
-  'learndesk.font-scale',
-] as const
-
+type PreferenceKey='learndesk.shelf.markers'|'learndesk.reading.display'|'learndesk.reading.layouts'
+let generation=''
+let items: Record<string, unknown>={}
 let flushTimer: ReturnType<typeof setTimeout> | undefined
-const pending = new Map<string, unknown>()
+let saving: Promise<void> | undefined
+let notify:(text:string)=>void
+const pending=new Map<PreferenceKey, unknown>()
 
-export async function hydratePreferencesFromDatabase(): Promise<boolean> {
-  try {
-    const response = await api<{items: Record<string, unknown>}>('/preferences')
-    const remote = response?.items || {}
-    let restored = false
-    const toPush: Record<string, unknown> = {}
-    for (const key of SYNCED_KEYS) {
-      const localRaw = localStorage.getItem(key)
-      if (localRaw === null && Object.prototype.hasOwnProperty.call(remote, key)) {
-        const value = remote[key]
-        localStorage.setItem(key, typeof value === 'string' ? value : JSON.stringify(value))
-        restored = true
-      } else if (localRaw !== null && !Object.prototype.hasOwnProperty.call(remote, key)) {
-        try {
-          toPush[key] = JSON.parse(localRaw)
-        } catch {
-          toPush[key] = localRaw
-        }
-      }
-    }
-    if (Object.keys(toPush).length) {
-      void api('/preferences', {items: toPush}).catch(() => {})
-    }
-    return restored
-  } catch {
-    return false
-  }
+export async function hydratePreferencesFromDatabase(current:string, onError:(text:string)=>void) {
+  const data=await api<{generation:string;items:Record<string,unknown>}>('/preferences')
+  if(!current||data.generation!==current)throw Error('学习库已切换，请重新加载。')
+  generation=current
+  items=data.items
+  notify=onError
 }
 
-export function syncPreference(key: string, value: unknown): void {
-  pending.set(key, value)
+export function readPreference(key:PreferenceKey){
+  return items[key]
+}
+
+export function syncPreference(key:PreferenceKey,value:unknown) {
+  if(!generation)throw Error('学习库尚未就绪，无法保存偏好。')
+  // 复制 Vue 响应式对象，避免发送时带入下一次编辑。
+  const snapshot=JSON.parse(JSON.stringify(value))
+  items[key]=snapshot
+  pending.set(key,snapshot)
   clearTimeout(flushTimer)
-  flushTimer = setTimeout(() => {
-    const items = Object.fromEntries(pending.entries())
-    pending.clear()
-    if (Object.keys(items).length) {
-      void api('/preferences', {items}).catch(() => {})
+  flushTimer=setTimeout(()=>{
+    void flushPreferences().catch(()=>notify('书架或阅读设置未保存，请检查本机服务后重试。'))
+  },400)
+}
+
+/** 备份、恢复和退出前也等待正在写入的偏好。失败时保留待写项，不能误报成功。 */
+export async function flushPreferences():Promise<void>{
+  clearTimeout(flushTimer)
+  while(pending.size){
+    if(!saving){
+      const batch=new Map(pending)
+      saving=api('/preferences',{generation,items:Object.fromEntries(batch)}).then(()=>{
+        for(const [key,value] of batch)if(pending.get(key)===value)pending.delete(key)
+      }).finally(()=>{saving=undefined})
     }
-  }, 400)
+    await saving
+  }
 }

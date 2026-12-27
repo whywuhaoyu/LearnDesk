@@ -74,7 +74,7 @@ def create_app(root=None, frontend=None):
         jobs.cancel_all()
         workbench.shutdown()
 
-    app = FastAPI(title='LearnDesk 本机接口', version='0.1.0', lifespan=lifespan)
+    app = FastAPI(title='LearnDesk 本机接口', version='0.2.0', lifespan=lifespan)
     app.state.backups = backups
     app.state.store, app.state.shutdown = store, shutdown
     app.state.jobs, app.state.ai = jobs, ai
@@ -125,7 +125,7 @@ def create_app(root=None, frontend=None):
 
     @app.get('/api/health', response_model=r.Health)
     def health():
-        return {'app': 'LearnDesk', 'version': '0.1.0', 'pid': os.getpid()}
+        return {'app': 'LearnDesk', 'version': app.version, 'pid': os.getpid()}
 
     @app.get('/api/bootstrap', response_model=r.Bootstrap)
     def bootstrap():
@@ -143,16 +143,20 @@ def create_app(root=None, frontend=None):
     @app.get('/api/preferences')
     def preferences_get():
         with store.read() as db:
-            rows = db.execute('SELECT key,value,updated_at FROM user_preferences').fetchall()
-            return {'items': {row['key']: json.loads(row['value']) for row in rows}}
+            rows = db.execute('SELECT key,value FROM user_preferences').fetchall()
+            return {'generation': store.meta(db, 'generation'), 'items': {row['key']: json.loads(row['value']) for row in rows}}
 
     @app.post('/api/preferences')
     def preferences_set(payload: dict):
         items = payload.get('items') if isinstance(payload, dict) else None
         if not isinstance(items, dict):
             raise ValueError('偏好设置格式无效')
+        generation = payload.get('generation')
+        # 书架与阅读排版含本库数据。旧客户端延迟到达的无代次写入不能进入恢复后的库。
+        if not generation and any(key.startswith(('learndesk.shelf.', 'learndesk.reading.', 'learndesk.daily.')) for key in items):
+            raise ValueError('保存阅读偏好前请重新载入当前学习库')
         stamp = now()
-        with store.transaction() as db:
+        with store.transaction(generation) as db:
             for key, value in items.items():
                 if not isinstance(key, str) or not key or len(key) > 120:
                     raise ValueError('偏好键名无效')
@@ -416,6 +420,7 @@ def create_app(root=None, frontend=None):
 
     @app.post('/api/restore/commit', response_model=r.RestoreResult)
     def restore_commit(request: m.RestoreCommit):
+        backups.check_restore_target(request.generation)
         app.state.recovering = True
         try:
             teacher.pause_all('正在恢复数据，教师问答已暂停')
@@ -446,11 +451,13 @@ def create_app(root=None, frontend=None):
         return {'ok': True}
 
     exam_routes.register(app, store, ai, before_start=lambda: teacher.pause_all('考试开始，教师问答已暂停'))
-    from . import courses, lessons
+    from . import courses, daily, inquiry, lessons
     from . import examples
     examples.register(app, store)
     courses.register(app, store)
     lessons.register(app, store)
+    daily.register(app, store)
+    inquiry.register(app, store)
     front = Path(frontend) if frontend else Path(__file__).parent / 'web'
     if front.is_dir():
         # WebView2 按模块加载 PDF.js，不能沿用系统对 .mjs 的下载类型。

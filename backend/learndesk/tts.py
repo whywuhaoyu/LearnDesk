@@ -164,7 +164,7 @@ class LocalTts:
             if model.sample_rate != SAMPLE_RATE or model.num_speakers <= max(VOICES.values()):
                 raise ValueError('语音朗读模型版本或音色不匹配，请修复本地模型安装')
         except ImportError:
-            failure = '语音朗读运行库缺失，请修复 LearnDesk 安装'
+            failure = '语音朗读运行库缺失，请重新安装知习'
         except ValueError as error:
             failure = str(error)
         except Exception:

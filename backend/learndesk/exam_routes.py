@@ -11,6 +11,10 @@ def register(app, store, ai, before_start=None):
     def prepare(request: m.ExamCreate):
         return service.prepare(store, request)
 
+    @app.get('/api/exams/active', response_model=m.ExamStatus)
+    def active():
+        return service.active_status(store)
+
     @app.get('/api/exams/{exam_id}', response_model=m.ExamRound)
     def get(exam_id: str):
         return service.get(store, exam_id)

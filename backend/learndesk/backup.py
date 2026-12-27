@@ -8,7 +8,9 @@ import sqlite3
 import re
 import zipfile
 import tempfile
-from .backup_validation import validate_database
+from . import exams
+from .backup_validation import validate_database, validate_daily_readings
+from .inquiry_store import create_tables as create_inquiry_tables, validate_backup as validate_inquiries
 from .books_validation import validate_book_archive
 from .store import SCHEMA_VERSION, atomic_json, dumps, now, uid
 
@@ -28,6 +30,18 @@ def _check_snapshot_schema(db):
         raise ValueError('备份数据库含不受支持的触发器或视图')
     if any(row[2] in ('virtual', 'shadow') for row in db.execute('PRAGMA table_list')):
         raise ValueError('备份数据库含不受支持的虚拟表')
+
+
+def _record_issues(db, *, preserve):
+    issues = []
+    for title, validate in (('每日阅读', validate_daily_readings), ('个人问题与留话', validate_inquiries)):
+        try:
+            validate(db)
+        except ValueError:
+            if not preserve:
+                raise
+            issues.append({'status': 'damaged', 'title': title})
+    return issues
 
 
 def safe_members(archive):
@@ -78,7 +92,7 @@ class Backups:
                     **({'preservation': info['preservation']} if info.get('preservation') else {})}
 
     def _create(self, label, progress, staging, *, preservation=False):
-        # 仅在数据库快照与文件清单采集瞬间持全局锁；大体积复制、哈希与 ZIP 压缩全部在锁外完成，避免备份期间冻结全站。
+        # 作答日志会被同名替换，须与数据库一起取快照。大附件的复制、哈希与压缩仍在锁外进行。
         with self.store.lock:
             snapshot = staging / 'learndesk.sqlite3'
             with closing(sqlite3.connect(self.store.database.as_uri() + '?mode=ro', uri=True)) as original, closing(sqlite3.connect(snapshot)) as target:
@@ -87,7 +101,14 @@ class Backups:
             for folder in ['assets', 'imports', 'journal']:
                 for file in (self.store.directory / folder).rglob('*'):
                     if file.is_file() and not file.is_symlink() and not file.name.endswith('.pending'):
-                        files[file.relative_to(self.store.directory).as_posix()] = file
+                        key = file.relative_to(self.store.directory).as_posix()
+                        if folder == 'journal':
+                            saved = staging / key
+                            saved.parent.mkdir(parents=True, exist_ok=True)
+                            shutil.copyfile(file, saved)
+                            files[key] = saved
+                        else:
+                            files[key] = file
         total_bytes = sum(file.stat().st_size for file in files.values() if file.is_file())
         completed_bytes = 0
         if progress:
@@ -114,6 +135,8 @@ class Backups:
                 manifest['files'][key] = {'sha256': digest.hexdigest(), 'size': size}
             with closing(sqlite3.connect(snapshot.as_uri() + '?mode=ro', uri=True)) as snapshot_db:
                 issues = validate_book_archive(snapshot_db, manifest['files'], allow_damaged=preservation)
+                if preservation:
+                    issues.extend(_record_issues(snapshot_db, preserve=True))
             if issues:
                 manifest['preservation'] = {'restorable': False, 'issues': issues}
             archive.writestr('manifest.json', dumps(manifest))
@@ -131,7 +154,7 @@ class Backups:
     def _inspect_file(self, path, *, allow_preservation=False):
         file = Path(path)
         if not file.is_file() or file.suffix.lower() != '.zip':
-            raise ValueError('请选择 LearnDesk 完整备份 ZIP')
+            raise ValueError('请选择知习的完整备份 ZIP')
         fingerprint = sha256_file(file)
         with zipfile.ZipFile(file) as archive:
             names = safe_members(archive)
@@ -170,6 +193,7 @@ class Backups:
                 with closing(sqlite3.connect(snapshot.as_uri() + '?mode=ro', uri=True)) as snapshot_db:
                     _check_snapshot_schema(snapshot_db)
                     issues = validate_book_archive(snapshot_db, files, allow_damaged=allow_preservation)
+                    issues.extend(_record_issues(snapshot_db, preserve=allow_preservation))
             marker = manifest.get('preservation')
             if marker is not None:
                 if not allow_preservation:
@@ -192,6 +216,14 @@ class Backups:
             with self.jobs.lock:
                 self.jobs.suspended = False
 
+    def check_restore_target(self, generation):
+        # 开考不会更改库代次。按后台截止时间核对，已到期的试卷先正常封卷。
+        status = exams.active_status(self.store)
+        if status['generation'] != generation:
+            raise ValueError('数据已改变，请重新载入')
+        if status['exam']:
+            raise ValueError('考试仍在计时，请交卷后再恢复备份。')
+
     def _restore(self, request):
         with self.local_archive(request.path) as local:
             return self._restore_file(request, local)
@@ -200,13 +232,13 @@ class Backups:
         info = self._inspect_file(local)
         if info['fingerprint'] != request.fingerprint:
             raise ValueError('备份在预览后发生变化，请重新核对')
+        self.check_restore_target(request.generation)
         self.jobs.cancel_all()
-        if self.store.generation() != request.generation:
-            raise ValueError('数据已改变，请重新载入')
         # empty_target 仅供独立命令行恢复到刚创建、尚无用户数据的目录。
         with self.store.lock:
-            if self.store.generation() != request.generation:
-                raise ValueError('数据已改变，请重新载入')
+            # 预览或取消后台任务时，另一请求可能已通过入口检查并开始考试。
+            # 复核与切库持有同一把 Store 锁，避免在两者之间插入新的开考事务。
+            self.check_restore_target(request.generation)
             rollback = None if empty_target else self._save('恢复前数据保全', None, preservation=True)
             self.store.maintenance = True
             old_directory = self.store.directory
@@ -236,6 +268,14 @@ class Backups:
                     from .teacher_store import create_tables as create_teacher_tables, pause_recovered
                     from .material_schema import create_tables as create_material_tables
                     create_material_tables(db)
+                    from .daily import create_tables as create_daily_tables, restore_privacy
+                    create_daily_tables(db)
+                    create_inquiry_tables(db)
+                    if empty_target:
+                        restore_privacy(self.store, db)
+                    else:
+                        with closing(sqlite3.connect(self.store.database.as_uri() + '?mode=ro', uri=True)) as prior:
+                            restore_privacy(self.store, db, prior)
                     from .workbench_schema import create_tables as create_workbench_tables, interrupt_pending
                     create_workbench_tables(db)
                     interrupt_pending(db)
@@ -274,7 +314,24 @@ class Backups:
                 recovered.recover_journal()
                 with closing(sqlite3.connect(database)) as db:
                     validate_database(db, new_directory)
-                atomic_json(self.store.root / 'current.json', {'store': new_directory.name, 'generation': generation})
+                    validate_daily_readings(db)
+                    validate_inquiries(db)
+                    feedback_blocked = self.store.meta(db, 'daily_feedback_blocked')
+                # 独立交接入口不启动数据库。切换到其他学习库时，文件开关也必须同步暂停。
+                # 既有交接文件和签收记录原样保留。所有归档校验通过后才更新开关。
+                from . import daily_archive
+                folder = self.store.root / 'daily'
+                previous = None
+                if feedback_blocked and (folder / 'source.json').exists():
+                    previous = daily_archive.connection(folder)
+                    if previous['feedback']:
+                        daily_archive.write_json(folder / 'source.json', {**previous, 'feedback': False})
+                try:
+                    atomic_json(self.store.root / 'current.json', {'store': new_directory.name, 'generation': generation})
+                except Exception:
+                    if previous and previous['feedback']:
+                        daily_archive.write_json(folder / 'source.json', previous)
+                    raise
                 self.store.directory = new_directory
             except Exception:
                 self.store.directory = old_directory
@@ -284,8 +341,16 @@ class Backups:
             message = '已恢复学习记录和托管文件，恢复前的数据也已保留。外部视频只保存地址和播放进度，文件移动后请重新选择。'
             if rollback and rollback.get('preservation'):
                 issues = rollback['preservation']['issues']
-                missing = sum(item['status'] == 'missing' for item in issues)
-                message += f' 恢复前有 {len(issues)} 本书的原件异常，其中 {missing} 本缺失。请检查保全记录，这份保全归档无法直接恢复。'
+                damaged = [item['title'] for item in issues if item['status'] == 'damaged']
+                books = len(issues) - len(damaged)
+                if books:
+                    missing = sum(item['status'] == 'missing' for item in issues)
+                    message += f' 恢复前有 {books} 本书的原件异常，其中 {missing} 本缺失。'
+                if damaged:
+                    message += ' 恢复前的' + '、'.join(damaged) + '记录异常，已保留原始数据。'
+                message += '请检查保全记录，这份保全归档无法直接恢复。'
+            if feedback_blocked:
+                message += ' 本机学习反馈已暂停，确认资料库后可自行重新开启。'
             return {'generation': generation, 'rollback': rollback, 'message': message}
 
     def list(self):
@@ -313,7 +378,7 @@ class Backups:
                     marker = manifest.get('preservation')
                     if marked:
                         issues = marker.get('issues') if isinstance(marker, dict) else None
-                        if not isinstance(issues, list) or any(not isinstance(issue, dict) or issue.get('status') not in ('missing', 'changed') for issue in issues):
+                        if not isinstance(issues, list) or any(not isinstance(issue, dict) or issue.get('status') not in ('missing', 'changed', 'damaged') for issue in issues):
                             raise ValueError('保全记录无效')
                         item['preservation'] = {'restorable': False, 'issues': [
                             {'title': str(issue.get('title') or ''), 'path': issue.get('path') if isinstance(issue.get('path'), str) else None, 'status': issue['status']}

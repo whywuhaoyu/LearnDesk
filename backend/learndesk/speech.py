@@ -131,7 +131,7 @@ class LocalSpeech:
                 rule1_min_trailing_silence=2.4, rule2_min_trailing_silence=1.2,
                 rule3_min_utterance_length=300.0)
         except ImportError:
-            failure = '语音识别运行库缺失，请修复 LearnDesk 安装'
+            failure = '语音识别运行库缺失，请重新安装知习'
         except ValueError as error:
             failure = str(error)
         except Exception:
@@ -378,7 +378,7 @@ class LocalSpeech:
                 if not capture.active or time.monotonic() - session.last_audio > 2.0:
                     raise ValueError('麦克风已断开或停止采集，已有文字保留')
         except ImportError:
-            session.failure = '麦克风运行库缺失，请修复 LearnDesk 安装'
+            session.failure = '麦克风运行库缺失，请重新安装知习'
         except ValueError as error:
             session.failure = str(error)
         except Exception:

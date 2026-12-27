@@ -9,9 +9,9 @@ import random
 import re
 
 from . import exam_models as m
-from .models import SUBJECTIVE_TYPES, ReviewCreate
+from .models import Answer, SUBJECTIVE_TYPES, ReviewCreate
 from .practice import answer_valid, points
-from .store import atomic_json, dumps, now, uid
+from .store import DraftConflict, atomic_json, dumps, now, uid
 
 
 def create_tables(db):
@@ -132,6 +132,12 @@ def catalog(store, bank_id):
                 'config': store.meta(db, 'exam_config:' + bank_id)}
 
 
+def active_status(store):
+    with store.transaction() as db:
+        _expire(db)
+        return {'generation': store.meta(db, 'generation'), 'exam': _active(db)}
+
+
 def get(store, exam_id):
     with store.transaction() as db:
         _expire(db)
@@ -223,35 +229,44 @@ def save_draft(store, exam_id, request):
     with store.transaction(request.generation) as db:
         _expire(db)
         value = _round(db, exam_id)
-        item = _items(db, exam_id).get(request.question_id)
+        items = _items(db, exam_id)
+        item = items.get(request.question_id)
         if not item:
             raise ValueError('该题不在本场考试中')
-        if request.revision <= item['revision']:
-            return _view(db, value)
-        answer = request.answer.model_dump()
-        if filled(answer):
-            answer_valid(item['question_snapshot'], answer)
         if value['status'] == 'prepared':
             raise ValueError('考试尚未开始')
+        if value['status'] == 'active':
+            elapsed_ms = (datetime.now(timezone.utc) - datetime.fromisoformat(value['started_at'])).total_seconds() * 1000
+            other_ms = sum(i['active_ms'] for qid, i in items.items() if qid != request.question_id)
+            active_ms = max(item['active_ms'], min(request.active_ms, max(0, int(elapsed_ms) - other_ms)))
+            # 心跳只更新用时，不把失焦窗口里旧的答案或标记写回。
+            if request.timing_only and active_ms > item['active_ms']:
+                item['active_ms'] = active_ms
+                _put_item(db, exam_id, item)
+        if request.timing_only:
+            return _view(db, value)
+        answer = request.answer.model_dump()
+        if request.revision <= item['revision'] or request.expected_revision not in (None, item['revision']):
+            if request.answer == Answer.model_validate(item['answer']) and request.flagged == item['flagged']:
+                return _view(db, value)
+            raise DraftConflict()
+        if filled(answer):
+            answer_valid(item['question_snapshot'], answer)
         payload = dict(request.model_dump(), kind='exam', exam_id=exam_id, saved_at=now())
         path = store.directory / 'journal' / f"exam-{exam_id}-{request.question_id.replace(':', '_')}.json"
         existing = json.loads(path.read_text(encoding='utf-8')) if path.exists() else None
         if existing and existing.get('generation') == request.generation:
             if existing.get('exam_id') != exam_id or existing.get('question_id') != request.question_id:
                 raise ValueError('考试恢复日志标识冲突，原日志已保留')
-            if existing['revision'] > request.revision:
-                return _view(db, value)
-            if existing['revision'] == request.revision and (existing['answer'] != answer or existing['flagged'] != request.flagged):
-                raise ValueError('同一草稿修订对应不同内容，原恢复日志已保留')
+            if existing['revision'] > request.revision or (existing['revision'] == request.revision and
+                    (Answer.model_validate(existing['answer']) != request.answer or existing.get('flagged', False) != request.flagged)):
+                raise DraftConflict()
         atomic_json(path, payload)
         if value['status'] != 'active':
             if answer != item['answer']:
                 item['recovery_available'] = True
                 _put_item(db, exam_id, item)
             return _view(db, value)
-        elapsed_ms = max(0, (datetime.now(timezone.utc) - datetime.fromisoformat(value['started_at'])).total_seconds() * 1000)
-        other_ms = sum(i['active_ms'] for qid, i in _items(db, exam_id).items() if qid != request.question_id)
-        active_ms = max(item['active_ms'], min(request.active_ms, max(0, int(elapsed_ms) - other_ms)))
         item.update(answer=answer, revision=request.revision, flagged=request.flagged, active_ms=active_ms)
         _put_item(db, exam_id, item)
         return _view(db, value)

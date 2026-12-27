@@ -213,7 +213,7 @@ class Imports:
         python = Path(os.environ.get('LEARNDESK_MINERU_PYTHON', str(self.store.root / 'tools' / 'mineru' / 'Scripts' / 'python.exe')))
         config = Path(os.environ.get('LEARNDESK_MINERU_CONFIG', str(self.store.root / 'tools' / 'mineru' / 'mineru.json')))
         if not python.is_file() or not config.is_file():
-            raise ValueError('未找到 LearnDesk 独立的本地 MinerU 环境；未下载模型，可先使用文字提取或手工整理')
+            raise ValueError('未找到知习的本地 MinerU 环境。未下载模型，可先使用文字提取或手工整理')
         output = self.store.root / 'runtime' / context.id / f'ocr-{start}-{end}-{uid()[:6]}'
         output.mkdir(parents=True)
         environment = os.environ.copy()
@@ -290,7 +290,7 @@ class Imports:
                 from .question_packages import unpack
                 content = unpack(self, context, archive)
         if content.get('format') not in ('learndesk-question-bank', 'studydesk-question-bank') or content.get('version') not in (1, 2) or not isinstance(content.get('questions'), list):
-            raise ValueError('不是受支持的 LearnDesk 题库文件')
+            raise ValueError('请选择知习支持的题库文件')
         if not isinstance(content.get('bank'), dict) or not isinstance(content['bank'].get('title'), str) or not isinstance(content.get('chapters'), list):
             raise ValueError('题库包缺少题库信息或章节清单')
         if not content['chapters'] or any(not isinstance(c, str) or not c.strip() for c in content['chapters']):

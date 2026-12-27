@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import {captureInquiry,inquiryDialogOpen,type CaptureMode,type InquirySource} from '../inquiry'
 import {computed,nextTick,onMounted,onUnmounted,ref,watch} from 'vue'
 import {Heart,Pause,Bookmark,Pin,BookOpen,Check,CheckSquare,ChevronDown,Clock,Copy,Ellipsis,FolderPlus,Layers,LayoutGrid,List,Plus,Pencil,RotateCcw,Search,SlidersHorizontal,Trash2,Upload,X,ArrowDown,ArrowUp} from 'lucide-vue-next'
 import {api,native} from '../api'
@@ -15,8 +16,8 @@ import AppSelect from './AppSelect.vue'
 import '../books.css'
 import '../book-shelf.css'
 
-const props=defineProps<{generation:string;initialBookId?:string;initialSourcePage?:number;initialSourceOffset?:number;initialAssistantIntent?:'question'|'outline'|'draft';assistantBeforeClose?:()=>Promise<void>}>()
-const emit=defineEmits<{changed:[];'open-material':[id:string];'view-change':[reading:boolean]}>()
+const props=defineProps<{generation:string;revisit?:InquirySource;returnLabel?:string;initialSourceQuote?:string;initialBookId?:string;initialSourcePage?:number;initialSourceOffset?:number;initialAssistantIntent?:'question'|'outline'|'draft';assistantBeforeClose?:()=>Promise<void>}>()
+const emit=defineEmits<{back:[];changed:[];'open-material':[id:string];'view-change':[reading:boolean]}>()
 const books=ref<Book[]>([]),trashBooks=ref<Book[]>([]),categories=ref<Category[]>([]),bookId=ref('')
 const trashBusy=ref(false),removeTargets=ref<Book[]>([]),removeError=ref('')
 const removeDialog=ref<HTMLElement>(),removeCancel=ref<HTMLButtonElement>(),editRemove=ref<HTMLButtonElement>()
@@ -133,6 +134,7 @@ function showLast(scrollTo=true){
   window.clearTimeout(lastFlash);lastFlash=window.setTimeout(()=>row.classList.remove('shelf-just-read'),3500)
 }
 async function back(){
+  if(props.initialBookId===bookId.value&&props.returnLabel){emit('back');return}
   lastOpened.value=bookId.value;bookId.value='';await load();emit('changed');await nextTick()
   const list=listArea(),side=shelfArea.value?.querySelector<HTMLElement>('.books-categories')
   if(list)list.scrollTop=previousScroll
@@ -159,7 +161,7 @@ async function open(id:string,page?:number,offset?:number,quote=''){
     bookId.value=id
   }catch(e){if(revision===openRevision){bookId.value='';error.value=fail(e)}}
 }
-watch(()=>props.initialBookId,id=>{if(id)void open(id,props.initialSourcePage,props.initialSourceOffset)})
+watch(()=>props.initialBookId,id=>{if(id)void open(id,props.initialSourcePage,props.initialSourceOffset,props.initialSourceQuote)})
 watch(bookId,id=>emit('view-change',!!id),{immediate:true})
 const groups=ref<BookGroup[]>([]),organizing=ref(false),selectedBooks=ref<string[]>([]),groupBusy=ref(false)
 const busy=ref(false),loading=ref(true),error=ref(''),notice=ref(''),menu=ref(false),editGroups=ref<string[]>([])
@@ -395,6 +397,7 @@ function drop(e:DragEvent){
   void organize(items,activeGroup.value?{action:'move',group_ids:[id],source_group_id:activeGroup.value.id}:{action:'add',group_ids:[id]})
 }
 function keypress(e:KeyboardEvent){
+  if(inquiryDialogOpen.value||e.isComposing||e.keyCode===229)return
   if(bookId.value||e.defaultPrevented||e.isComposing||locked.value)return
   const el=e.target as HTMLElement
   if(e.key==='Escape'){
@@ -432,17 +435,23 @@ function outside(event:MouseEvent){
 }
 onMounted(()=>{
   window.addEventListener('keydown',keypress);window.addEventListener('pointerdown',outside);window.addEventListener('blur',resetDrag);window.addEventListener('dragend',resetDrag)
-  void load().then(()=>{if(props.initialBookId)void open(props.initialBookId,props.initialSourcePage,props.initialSourceOffset)})
+  void load().then(()=>{if(props.initialBookId)void open(props.initialBookId,props.initialSourcePage,props.initialSourceOffset,props.initialSourceQuote)})
 })
 onUnmounted(()=>{
   window.removeEventListener('keydown',keypress);window.removeEventListener('pointerdown',outside);window.removeEventListener('blur',resetDrag);window.removeEventListener('dragend',resetDrag)
   clearTimeout(lastFlash);clearTimeout(noticeTimer);clearTimeout(undoTimer);clearTimeout(expandTimer);emit('view-change',false)
 })
-defineExpose({open,refresh:load,flush})
+function capture(mode:CaptureMode='new'){
+  if(reader.value)return reader.value.capture(mode)
+  const item=detail.value||selection.value.length===1&&selection.value[0]
+  captureInquiry(item&&!item.removed?{kind:'book',bookId:item.id,title:item.title,version:item.sha256,author:item.author}:undefined,mode)
+}
+function mediaPosition(){return reader.value?.mediaPosition()||{bookId:bookId.value}}
+defineExpose({open,refresh:load,flush,capture,mediaPosition})
 </script>
 
 <template>
-  <BookReader v-if="bookId" :key="bookId" ref="reader" :book-id="bookId" :generation="generation" :groups="groups" :initial-source-page="sourcePage" :initial-source-offset="sourceOffset" :initial-source-quote="sourceQuote" :initial-assistant-intent="initialAssistantIntent" :assistant-before-close="assistantBeforeClose" @back="back" @changed="emit('changed')" @open-material="id=>emit('open-material',id)">
+  <BookReader v-if="bookId" :key="bookId" ref="reader" :book-id="bookId" :revisit="bookId===initialBookId?revisit:undefined" :return-label="bookId===initialBookId?returnLabel:undefined" :generation="generation" :groups="groups" :initial-source-page="sourcePage" :initial-source-offset="sourceOffset" :initial-source-quote="sourceQuote" :initial-assistant-intent="initialAssistantIntent" :assistant-before-close="assistantBeforeClose" @back="back" @changed="emit('changed')" @open-material="id=>emit('open-material',id)">
     <template #assistant="slotProps"><slot name="assistant" v-bind="slotProps"/></template>
     <template #window-controls><slot name="window-controls"/></template>
   </BookReader>

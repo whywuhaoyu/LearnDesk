@@ -1,4 +1,9 @@
 <script setup lang="ts">
+import {CircleHelp,MessageSquareText} from 'lucide-vue-next'
+import {inquiryReady,type CaptureMode,type InquirySource} from '../inquiry'
+import {captureReading,keepCitation,studyPrompts} from '../readingInquiry'
+import ReadingLinks from './ReadingLinks.vue'
+import InquiryReminder from './InquiryReminder.vue'
 import {computed,nextTick,onMounted,onUnmounted,reactive,ref,watch} from 'vue'
 import {ArrowLeft,ArrowUpRight,BookOpen,Check,Download,FileText,Highlighter,Library,LoaderCircle,MessageCircle,PanelRightClose,PanelRightOpen,PenLine,Plus,RefreshCw,Send,Square,X} from 'lucide-vue-next'
 import {api,ApiError} from '../api'
@@ -11,7 +16,7 @@ import AppSelect from './AppSelect.vue'
 import {verifyBookSource,verifyMaterialSource} from '../source_integrity'
 import '../workbench.css'
 
-const props=defineProps<{materialId:string;generation:string;bankId:string;initialIntent?:'question'|'outline'|'draft';initialSourcePage?:number;initialSourceQuote?:string;initialSourceOffset?:number|null}>()
+const props=defineProps<{materialId:string;generation:string;bankId:string;revisit?:InquirySource;returnLabel?:string;initialIntent?:'question'|'outline'|'draft';initialSourcePage?:number;initialSourceQuote?:string;initialSourceOffset?:number|null}>()
 const emit=defineEmits<{back:[];saved:[material:MaterialItem];'open-material':[id:string];'open-material-source':[id:string,page:number|null,quote:string,offset:number|null];'open-book':[id:string,page:number|null,offset:number|null];'open-batch':[id:string]}>()
 const detail=ref<ReadingDetail|null>(null),loading=ref(true),error=ref(''),notice=ref(''),busy=ref(false)
 const pdf=ref<InstanceType<typeof PdfReader>>(),noteScroll=ref<HTMLElement>(),noteBody=ref<HTMLElement>(),root=ref<HTMLElement>(),sidePanel=ref<HTMLElement>()
@@ -44,6 +49,7 @@ const assistantLabel=computed(()=>({offline:'学习助手未连接',starting:'�
 let sequence=0,disposed=false,saveTimer:ReturnType<typeof setTimeout>|undefined,pollTimer:ReturnType<typeof setTimeout>|undefined,statusTimer:ReturnType<typeof setTimeout>|undefined,searchTimer:ReturnType<typeof setTimeout>|undefined
 let savePromise:Promise<void>|null=null,saveContext=0,positionRevision=0,savedPositionRevision=0,observer:ResizeObserver|undefined,returnFocus:HTMLElement|null=null,panelReturnFocus:HTMLElement|null=null,loadingController:AbortController|null=null
 let targetSequence=0,noteSearchSequence=0,knowledgeSequence=0,assistantSequence=0,previewScroll=0,questionRequest:{signature:string;id:string}|null=null,annotationRequest:{signature:string;id:string}|null=null,autoContinueId:string|null=null
+const temporary=ref(!!props.revisit),allowLocation=ref(true)
 const materialPath=()=>'/materials/'+encodeId(props.materialId)
 const compareQuestions=(a:ReadingQuestion,b:ReadingQuestion)=>a.created_at===b.created_at?(a.id<b.id?-1:a.id>b.id?1:0):(a.created_at<b.created_at?-1:1)
 
@@ -56,12 +62,16 @@ async function load(){
   try{
     const result=await workbenchApi<ReadingDetail>(materialPath()+'/reading',undefined,loadingController.signal)
     if(current!==sequence||disposed)return
-    if(props.initialSourcePage)result.state={...result.state,page:Math.max(1,Math.min(result.pages,props.initialSourcePage)),scroll:0}
+    const raw=props.revisit?.page??props.initialSourcePage
+    allowLocation.value=!props.revisit||props.revisit.materialId===result.material.id&&(!props.revisit.version||props.revisit.version===result.version)
+    if(!allowLocation.value)notice.value='资料版本已有变化，已打开此前的阅读位置。请对照原摘录重新核对。'
+    else if(raw&&raw>=1&&raw<=result.pages)result.state={...result.state,page:raw,scroll:0}
+    else if(raw&&result.material.kind==='document'){allowLocation.value=false;notice.value='原来的页码不可用，已保留原阅读位置。'}
     detail.value=result;Object.assign(position,result.state);annotations.value=result.annotations;relatedNotes.value=result.notes;questions.value=result.questions.slice().sort(compareQuestions);hasOlder.value=result.questions.length===20
     loading.value=false;await nextTick();if(noteScroll.value){noteScroll.value.scrollTop=result.state.scroll;updatePosition({page:1,zoom:1,scroll:noteScroll.value.scrollTop})}
     if(props.initialIntent){panel.value='ask';if(props.initialIntent==='draft'||props.initialIntent==='outline')scope.value='chapter';await refreshAssistant()}
     startPolling()
-    if(result.material.kind==='note'){
+    if(result.material.kind==='note'&&allowLocation.value){
       if(props.initialSourceQuote)await locateNoteQuote(props.initialSourceQuote,props.initialSourceOffset)
       else if(props.initialSourceOffset!=null){
         const offset=props.initialSourceOffset
@@ -73,7 +83,9 @@ async function load(){
 }
 function updatePosition(value:ReaderPosition){
   if(!detail.value||loading.value)return
-  Object.assign(position,value);positionRevision++;positionStatus.value='pending';clearTimeout(saveTimer)
+  Object.assign(position,value)
+  if(temporary.value)return
+  positionRevision++;positionStatus.value='pending';clearTimeout(saveTimer)
   saveTimer=setTimeout(()=>{void savePosition().catch(()=>{})},800)
 }
 function noteScrolled(){if(noteScroll.value&&!noteRaw.value)updatePosition({page:1,zoom:1,scroll:noteScroll.value.scrollTop})}
@@ -85,6 +97,7 @@ async function setNoteRaw(value:boolean){
 }
 function savePosition():Promise<void>{
   clearTimeout(saveTimer)
+  if(temporary.value)return Promise.resolve()
   if(savePromise&&saveContext===sequence)return savePromise
   if(!detail.value||positionRevision===savedPositionRevision)return Promise.resolve()
   const context=sequence,id=props.materialId,generation=props.generation,version=detail.value.version
@@ -252,6 +265,7 @@ async function locateNoteQuote(quote:string,offset?:number|null){
   if(!detail.value||!quote)return
   const body=detail.value.body,start=offset!=null&&body.slice(offset,offset+quote.length)===quote?offset:body.indexOf(quote)
   if(start<0){notice.value='当前笔记中未找到完整引文，请核对保存时的快照。';return}
+  if(offset!==start&&body.indexOf(quote,start+1)!==-1){notice.value='这句话出现多次，无法唯一确定原段。请核对摘录。';return}
   noteRaw.value=true;await nextTick()
   const text=noteBody.value?.firstChild,host=noteScroll.value
   if(!text||text.nodeType!==Node.TEXT_NODE||!host)return
@@ -351,15 +365,34 @@ watch(noteQuery,()=>{noteOptionsPage.value=1;clearTimeout(searchTimer);searchTim
 watch(noteOptionsPage,()=>{void findNotes()})
 onMounted(()=>{observer=new ResizeObserver(entries=>{compact.value=(entries[0]?.contentRect.width||1200)<1080});if(root.value)observer.observe(root.value);document.addEventListener('selectionchange',textSelection);void load()})
 onUnmounted(()=>{disposed=true;++sequence;clearTimeout(saveTimer);clearTimeout(pollTimer);clearTimeout(statusTimer);clearTimeout(searchTimer);loadingController?.abort();observer?.disconnect();document.removeEventListener('selectionchange',textSelection)})
-defineExpose({flush})
+function source(selected=true):InquirySource|undefined{
+  const d=detail.value
+  if(!d)return
+  const quote=selected?selection.value?.quote:undefined
+  const offset=quote&&d.material.kind==='note'?d.body.indexOf(quote):-1
+  return {kind:d.material.kind==='note'?'note':'material',title:d.material.title,materialId:d.material.id,
+    page:d.material.kind==='document'?(selected&&selection.value?.page||position.page):undefined,version:d.version,
+    quote,offset:quote&&offset>=0&&offset===d.body.lastIndexOf(quote)?offset:undefined}
+}
+function capture(mode:CaptureMode='new'){
+  const here=source()
+  if(here)captureReading(here,mode)
+}
+function keepAnswer(item:ReadingQuestion,answer:boolean){
+  captureReading({kind:'assistant',title:item.question.slice(0,1000),questionId:item.id,mark:answer?'助手回答':'我的提问',
+    quote:answer?item.reviewed_text||item.text:item.question},answer?'evidence':'new',answer?'':item.question,answer?'AI 辅助解释':undefined)
+}
+function mediaPosition(){return {materialId:props.materialId,source:temporary.value?source(false)??props.revisit:undefined}}
+function continueHere(){temporary.value=false;updatePosition({...position})}
+defineExpose({flush,capture,mediaPosition})
 </script>
 
 <template>
   <section ref="root" class="reading-workspace" :class="{'has-assistant':!!panel,'is-compact':compact}" aria-label="阅读工作区">
     <header class="reading-header" :inert="compact&&panel?true:undefined">
-      <button class="icon" aria-label="返回学习资料" data-tooltip="返回学习资料" @click="goBack"><ArrowLeft/></button>
-      <div class="reading-title"><h1>{{currentTitle}}</h1><p>{{detail?.material.category_path.join(' / ')||'未分类'}}<span v-if="positionStatus==='saved'"> · 阅读位置已保存</span><span v-else-if="positionStatus==='saving'"> · 正在保存位置</span><span v-else-if="positionStatus==='pending'"> · 等待保存</span></p></div>
-      <div class="reading-header-actions"><button v-if="detail?.material.kind==='note'" data-tooltip="导出这份笔记" @click="exportNote(detail.material)"><Download/><span>导出</span></button><button :class="{active:panel==='notes'}" :aria-pressed="panel==='notes'" @click="openPanel('notes')"><PenLine/><span>笔记</span></button><button :class="{active:panel==='ask'}" :aria-pressed="panel==='ask'" @click="openPanel('ask')"><MessageCircle/><span>阅读助手</span></button></div>
+      <button class="icon" :aria-label="returnLabel||'返回学习资料'" :data-tooltip="returnLabel||'返回学习资料'" @click="goBack"><ArrowLeft/></button>
+      <div class="reading-title"><h1>{{currentTitle}}</h1><p>{{detail?.material.category_path.join(' / ')||'未分类'}}<span v-if="temporary"> · 临时查阅，原位置不变</span><span v-else-if="positionStatus==='saved'"> · 阅读位置已保存</span><span v-else-if="positionStatus==='saving'"> · 正在保存位置</span><span v-else-if="positionStatus==='pending'"> · 等待保存</span></p></div>
+      <div class="reading-header-actions"><button v-if="temporary&&detail" @click="continueHere">从这里继续阅读</button><button v-if="inquiryReady&&detail" aria-label="从资料记问题" @click="capture()"><CircleHelp/><span>记问题</span></button><button v-if="inquiryReady&&detail" aria-label="给这份资料留话" title="留给下次" @click="capture('note')"><MessageSquareText/><span>留话</span></button><button v-if="detail?.material.kind==='note'" data-tooltip="导出这份笔记" @click="exportNote(detail.material)"><Download/><span>导出</span></button><button :class="{active:panel==='notes'}" :aria-pressed="panel==='notes'" @click="openPanel('notes')"><PenLine/><span>笔记</span></button><button :class="{active:panel==='ask'}" :aria-pressed="panel==='ask'" @click="openPanel('ask')"><MessageCircle/><span>阅读助手</span></button></div>
     </header>
     <div v-if="error||positionError" class="workbench-feedback error" role="alert"><span>{{error||positionError}}</span><button v-if="positionError" @click="savePosition().catch(()=>{})">重新保存</button><button v-else class="icon" aria-label="关闭提示" @click="error=''"><X/></button></div>
     <div v-if="notice" class="workbench-feedback" role="status"><span>{{notice}}</span><button class="icon" aria-label="关闭提示" @click="notice=''"><X/></button></div>
@@ -367,8 +400,8 @@ defineExpose({flush})
     <div v-else-if="!detail" class="workbench-empty"><FileText/><h2>资料尚未打开</h2><button @click="load">重新打开</button></div>
     <div v-else class="reading-layout">
       <div class="reading-main" :inert="compact&&panel?true:undefined">
-        <div v-if="selection" class="reading-selection" role="status"><Highlighter/><span>已选择 {{selection.quote.length}} 字<span v-if="detail.material.kind==='document'"> · 第 {{selection.page}} 页</span></span><button @click="explainSelection">解释选段</button><button :disabled="busy" @click="annotate">保存摘录</button><button class="icon" aria-label="取消选中范围" @click="clearSelection"><X/></button></div>
-        <PdfReader v-if="detail.original_url&&detail.material.kind==='document'" ref="pdf" :url="detail.original_url" :title="detail.material.title" :initial-state="detail.state" @state="updatePosition" @selection="changeSelection" @availability="hasPageText=$event"/>
+        <div v-if="selection" class="reading-selection" role="status"><Highlighter/><span>已选择 {{selection.quote.length}} 字<span v-if="detail.material.kind==='document'"> · 第 {{selection.page}} 页</span></span><button v-if="inquiryReady" @click="capture()">记问题</button><button v-if="inquiryReady" @click="capture('evidence')">补到已有问题</button><button @click="explainSelection">解释选段</button><button :disabled="busy" @click="annotate">保存摘录</button><button class="icon" aria-label="取消选中范围" @click="clearSelection"><X/></button></div>
+        <PdfReader v-if="detail.original_url&&detail.material.kind==='document'" ref="pdf" :url="detail.original_url" :title="detail.material.title" :initial-state="detail.state" :initial-quote="allowLocation?initialSourceQuote:undefined" @state="updatePosition" @selection="changeSelection" @availability="hasPageText=$event"/>
         <article v-else ref="noteScroll" class="reading-note-scroll" tabindex="0" aria-label="笔记原文" @scroll.passive="noteScrolled">
           <div class="reading-note-heading"><span>{{noteRaw?'标记原文':'笔记正文'}}</span><div v-if="detail.material.format!=='text'" class="note-view-switch" role="group" aria-label="笔记显示方式"><button :aria-pressed="!noteRaw" :class="{active:!noteRaw}" @click="setNoteRaw(false)">预览</button><button :aria-pressed="noteRaw" :class="{active:noteRaw}" @click="setNoteRaw(true)">标记原文</button></div><small>修订 {{detail.note_revision??'—'}}</small></div>
           <div v-if="detail.material.format==='text'||noteRaw" ref="noteBody" class="reading-note-body reading-plain-text">{{detail.body}}</div><div v-else ref="noteBody" class="workbench-markdown reading-note-body" @click="openMaterialLink" v-html="renderMaterialMarkdown(detail.body)"/>
@@ -404,10 +437,10 @@ defineExpose({flush})
                 <div v-if="item.sources.length" class="reading-sources"><span>本次检索片段，请结合原文核对</span>
                   <details v-for="source in item.sources" :key="source.id" class="reading-source-row">
                     <summary><Library v-if="source.kind==='knowledge'"/><FileText v-else/><span>{{source.title}}<small>{{source.kind==='knowledge'?(source.book_id?'书籍 · 位置 '+source.page:source.page?'资料 · 第 '+source.page+' 页':'知识库片段'):source.page?'第 '+source.page+' 页':'资料片段'}}</small></span><span class="source-action">查看摘录</span></summary>
-                    <div><blockquote>{{source.quote||'未返回可显示的摘录。'}}</blockquote><button v-if="source.kind!=='knowledge'||source.knowledge_base_id==='learndesk:learning:v1'" @click="jumpSource(source)">定位原文 <ArrowUpRight/></button><p v-else class="source-location-note">此处保留检索时的片段，不将未知位置标作原文页码。</p></div>
+                    <div><blockquote>{{source.quote||'未返回可显示的摘录。'}}</blockquote><button v-if="inquiryReady&&source.quote" @click="keepCitation(source)">引用为证据</button><button v-if="source.kind!=='knowledge'||source.knowledge_base_id==='learndesk:learning:v1'" @click="jumpSource(source)">定位原文 <ArrowUpRight/></button><p v-else class="source-location-note">此处保留检索时的片段，不将未知位置标作原文页码。</p></div>
                   </details>
                 </div>
-                <div class="answer-actions"><button v-if="canResume(item)" class="answer-save" :disabled="busy||!!pending.length||assistant?.phase!=='ready'||assistant?.consent_required" @click="ask(item)">继续未完成部分</button><button v-if="item.status==='interrupted'" class="answer-save" @click="refreshQuestion(item)">重新读取进度</button><button v-if="!questionPending(item)&&item.status!=='completed'" class="answer-save" @click="editQuestion(item)">重新编辑问题</button><button v-if="item.quiz_batch_id" class="answer-save" @click="emit('open-batch',item.quiz_batch_id)">前往校对草稿</button><button v-if="item.text&&!questionPending(item)&&!item.quiz_batch_id" class="answer-save" @click="saveAnswer(item)"><PenLine/>保存为笔记</button><button v-if="item.status==='completed'&&!item.quiz_batch_id&&assistant?.multi_turn&&item.version===detail.version" class="answer-save" :disabled="busy||!!pending.length||knowledgeLoading" :aria-pressed="parentQuestionId===item.id" @click="continueQuestion(item)"><MessageCircle/>{{parentQuestionId===item.id?'正在延续':'继续追问'}}</button></div>
+                <div class="answer-actions"><button v-if="inquiryReady&&!item.quiz_batch_id" class="answer-save" @click="keepAnswer(item,false)">记为个人问题</button><button v-if="inquiryReady&&item.text&&!questionPending(item)&&!item.quiz_batch_id" class="answer-save" @click="keepAnswer(item,true)">将回答补到问题</button><button v-if="canResume(item)" class="answer-save" :disabled="busy||!!pending.length||assistant?.phase!=='ready'||assistant?.consent_required" @click="ask(item)">继续未完成部分</button><button v-if="item.status==='interrupted'" class="answer-save" @click="refreshQuestion(item)">重新读取进度</button><button v-if="!questionPending(item)&&item.status!=='completed'" class="answer-save" @click="editQuestion(item)">重新编辑问题</button><button v-if="item.quiz_batch_id" class="answer-save" @click="emit('open-batch',item.quiz_batch_id)">前往校对草稿</button><button v-if="item.text&&!questionPending(item)&&!item.quiz_batch_id" class="answer-save" @click="saveAnswer(item)"><PenLine/>保存为笔记</button><button v-if="item.status==='completed'&&!item.quiz_batch_id&&assistant?.multi_turn&&item.version===detail.version" class="answer-save" :disabled="busy||!!pending.length||knowledgeLoading" :aria-pressed="parentQuestionId===item.id" @click="continueQuestion(item)"><MessageCircle/>{{parentQuestionId===item.id?'正在延续':'继续追问'}}</button></div>
               </div>
             </article>
             <div v-if="pollError" class="assistant-inline-error" role="alert">{{pollError}}<button @click="pollQuestions">恢复接收</button></div>
@@ -419,13 +452,14 @@ defineExpose({flush})
             <div v-if="scope==='knowledge'" class="knowledge-state" :aria-busy="knowledgeLoading"><p>{{knowledgeError||selectedKnowledge?.reason||'只检索已保存的学习资料和学习书籍；原创正文、助手生成笔记不作为检索依据。'}}</p><button v-if="knowledgeError||!knowledgeBases.length" type="button" :disabled="knowledgeLoading" @click="loadKnowledgeBases">刷新知识库</button></div>
             <p class="composer-range">{{scopeHint}}</p>
             <div class="composer-topic"><span>{{assistant?.multi_turn?(parentQuestion?'延续当前对话 · 最多带入最近 4 轮':'新话题 · 不带入其他问答'):'当前助手按单次问题回答'}}<small v-if="parentQuestion">接续：{{parentQuestion.question}}</small></span><button v-if="assistant?.multi_turn" type="button" :disabled="busy||!parentQuestionId" @click="newTopic()">新话题</button></div>
+            <select v-if="taskKind==='question'&&!questionInput" aria-label="选择思考方向" @change="questionInput=($event.target as HTMLSelectElement).value"><option value="">选择思考方向</option><option v-for="(text,key) in studyPrompts" :key="key" :value="text">{{key}}</option></select>
             <textarea v-if="taskKind==='question'" ref="questionEditor" v-model="questionInput" name="reading-question" autocomplete="off" :placeholder="parentQuestion?'围绕所选范围继续追问…':'围绕所选范围，你想弄懂什么？（最多400字）'" aria-label="问题内容" rows="3" maxlength="400" :disabled="busy" @keydown.ctrl.enter.prevent="ask()"/>
             <div class="composer-actions"><button v-if="questionInput.trim()&&taskKind==='question'" type="button" :disabled="busy" @click="questionInput=''">清空</button><small>{{pending.length?'正在回答，可先继续阅读':'理解由你判断，保存前请核对'}}</small><button class="primary" :disabled="busy||(taskKind==='question'&&!questionInput.trim())||!canAsk" :aria-label="taskKind==='question'?'发送提问':'开始生成'"><Send/>{{taskKind==='question'?'发送':'开始生成'}}</button></div>
           </form>
         </template>
         <template v-else>
           <div class="reading-notes-actions"><span>{{relatedNotes.length}} 篇关联笔记</span><button @click="openDraft()"><Plus/>新建笔记</button></div>
-          <div class="reading-notes-scroll"><p class="reading-notes-guide">把原文摘录、助手解释和自己的理解整理在一起。保存后会关联到这份资料。</p><article v-for="item in relatedNotes" :key="item.id" class="related-note"><button @click="openMaterial(item.id)"><FileText/><span><strong>{{item.title}}</strong><small>{{workbenchTime(item.updated_at)}}</small></span><ArrowUpRight/></button><button class="icon" :aria-label="'导出'+item.title" data-tooltip="导出笔记" @click="exportNote(item)"><Download/></button></article><section class="reading-excerpts"><h2>原文摘录 <span>{{annotations.length}}</span></h2><p v-if="!annotations.length" class="muted">在原文中选中文字，即可保存摘录。</p><article v-for="item in annotations" :key="item.id"><blockquote>{{item.quote}}</blockquote><p v-if="item.body">{{item.body}}</p><div><button @click="jumpSource({id:item.id,material_id:item.material_id,version:item.version,title:currentTitle,page:item.page,quote:item.quote})">{{detail.material.kind==='document'?'第 '+item.page+' 页':'查看原文'}}</button><button @click="saveAnnotation(item)">整理成笔记 <ArrowUpRight/></button></div></article></section></div>
+          <div class="reading-notes-scroll"><InquiryReminder v-if="inquiryReady" :source="source(false)"/><ReadingLinks :material-id="materialId"/><p class="reading-notes-guide">把原文摘录、助手解释和自己的理解整理在一起。保存后会关联到这份资料。</p><article v-for="item in relatedNotes" :key="item.id" class="related-note"><button @click="openMaterial(item.id)"><FileText/><span><strong>{{item.title}}</strong><small>{{workbenchTime(item.updated_at)}}</small></span><ArrowUpRight/></button><button class="icon" :aria-label="'导出'+item.title" data-tooltip="导出笔记" @click="exportNote(item)"><Download/></button></article><section class="reading-excerpts"><h2>原文摘录 <span>{{annotations.length}}</span></h2><p v-if="!annotations.length" class="muted">在原文中选中文字，即可保存摘录。</p><article v-for="item in annotations" :key="item.id"><blockquote>{{item.quote}}</blockquote><p v-if="item.body">{{item.body}}</p><div><button @click="jumpSource({id:item.id,material_id:item.material_id,version:item.version,title:currentTitle,page:item.page,quote:item.quote})">{{detail.material.kind==='document'?'第 '+item.page+' 页':'查看原文'}}</button><button @click="saveAnnotation(item)">整理成笔记 <ArrowUpRight/></button></div></article></section></div>
         </template>
       </aside>
     </div>

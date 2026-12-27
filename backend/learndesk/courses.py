@@ -1,5 +1,6 @@
 """科目、版本化课程内容与学习记录。课程更新从不删除学员信息。"""
 import json
+from hashlib import sha256
 from pathlib import Path
 
 from fastapi import HTTPException
@@ -8,6 +9,52 @@ from fastapi.responses import FileResponse
 from . import course_models as m
 from .course_packages import asset, read_package, stage_local, EXTENSIONS
 from .store import now, uid, dumps
+
+
+def resource_key(resource: m.Resource):
+    target = resource.url or resource.file or resource.ref or resource.text
+    if resource.ref_version:
+        target += ':' + resource.ref_version
+    return resource.id + '-' + sha256(target.encode()).hexdigest()[:16]
+
+
+def _library_kind(db, ref):
+    # 旧版把视频、讲义和笔记统一存成 material。只按登记记录还原类型，不凭文件名猜测。
+    row = db.execute('SELECT kind FROM materials WHERE id=?', (ref,)).fetchone()
+    return {'video': 'video', 'document': 'pdf'}.get(row[0] if row else None, 'material')
+
+
+def _course_body(db, raw):
+    course = json.loads(raw)
+    for unit in course['units']:
+        for lesson in unit['lessons']:
+            for item in lesson.get('resources', []):
+                if item['kind'] == 'material' and item.get('ref'):
+                    item['kind'] = _library_kind(db, item['ref'])
+    return course
+
+
+def last_material(db):
+    """首页只取最近实际阅读或播放的一项。导入、重命名与普通编辑不代表学习过。"""
+    row = db.execute("""
+        SELECT id, kind, title, page, seconds FROM (
+            SELECT m.id, m.kind, m.title, CASE WHEN m.kind='document' THEN r.page END AS page,
+                   NULL AS seconds, r.updated_at AS visited
+            FROM workbench_reading r JOIN materials m ON m.id=r.material_id
+            LEFT JOIN documents d ON d.id=m.document_id
+            WHERE m.removed=0 AND (m.kind='note' OR (m.kind='document' AND r.version=d.sha256))
+            UNION ALL
+            SELECT m.id, m.kind, m.title, NULL, v.position, v.updated_at
+            FROM video_progress v JOIN materials m ON m.id=v.material_id
+            WHERE m.removed=0 AND m.kind='video' AND v.position>0
+            UNION ALL
+            SELECT id, 'book', title, NULL, NULL,
+                   MAX(COALESCE(json_extract(data,'$.last_opened_at'),''),
+                       COALESCE(json_extract(data,'$.state.updated_at'),''))
+            FROM books WHERE json_valid(data) AND json_extract(data,'$.removed_at') IS NULL
+        ) WHERE visited<>'' ORDER BY visited DESC, id LIMIT 1
+    """).fetchone()
+    return dict(row) if row else None
 
 
 def create_tables(db):
@@ -66,6 +113,9 @@ def validate_courses(db, directory):
                     if resource.file and (not STORED_FILE.fullmatch(resource.file)
                             or not (directory / 'assets' / 'courses' / resource.file).is_file()):
                         raise ValueError('课程附件缺失')
+                    if (resource.ref and resource.kind in ('video', 'pdf')
+                            and _library_kind(db, resource.ref) != resource.kind):
+                        raise ValueError('课程引用的资料不存在或类型不符')
     for raw, in db.execute("SELECT data FROM lesson_records"):
         if not isinstance(json.loads(raw), dict):
             raise ValueError('小节记录格式错误')
@@ -83,7 +133,11 @@ def contents(db, course_id, lesson_id):
     subject = db.execute('SELECT * FROM subjects WHERE id=?', (row['subject_id'],)).fetchone()
     if row['archived'] or subject['archived']:
         raise ValueError('此科目或课程已归档，请先恢复')
-    return course.lesson(lesson_id), row['revision']
+    lesson = course.lesson(lesson_id)
+    for resource in lesson.resources:
+        if resource.kind == 'material' and resource.ref:
+            resource.kind = _library_kind(db, resource.ref)
+    return lesson, row['revision']
 
 
 def _subject(db, title, template, key=None):
@@ -103,19 +157,42 @@ def _subject(db, title, template, key=None):
     return key
 
 
-def _save(db, store, course, subject, revision, *, archived=False, fingerprint='', edited=True):
-    current = db.execute('SELECT revision FROM courses WHERE id=?', (course.id,)).fetchone()
+def _bind_reference(db, materials, resource):
+    if resource.kind == 'book':
+        if not db.execute("SELECT 1 FROM books WHERE id=? AND json_extract(data,'$.removed_at') IS NULL",
+                          (resource.ref,)).fetchone():
+            raise ValueError('所选教材已移除或不存在')
+        return
+    if resource.kind == 'material':
+        resource.kind = _library_kind(db, resource.ref)
+    if resource.kind == 'material':
+        if not db.execute("SELECT 1 FROM materials WHERE id=? AND kind='note' AND removed=0",
+                          (resource.ref,)).fetchone():
+            raise ValueError('所选笔记已移除或不存在')
+        return
+    try:
+        _, _, resource.ref_version, _ = materials.course_media(db, resource, verify_pdf=True)
+    except (OSError, HTTPException) as exc:
+        raise ValueError('资料原件已失联，请先在资料馆核对。') from exc
+
+
+def _save(db, store, course, subject, revision, *, archived=False, fingerprint='', edited=True, materials=None):
+    current = db.execute('SELECT revision,body FROM courses WHERE id=?', (course.id,)).fetchone()
     if (current[0] if current else 0) != revision:
         raise HTTPException(409, '课程已变化，请重新打开后核对')
+    # 原关联失联时仍可整理目录。旧版未记录文件版本，不能因修改课名而换掉原有位置键。
+    retained = {(lesson['id'], r['id'], r['kind'], r['ref'], r.get('ref_version', ''))
+                for unit in _course_body(db, current['body'])['units'] for lesson in unit['lessons']
+                for r in lesson.get('resources', []) if r.get('ref')} if current else set()
     for unit in course.units:
         for lesson in unit.lessons:
             for res in lesson.resources:
                 if res.file and (EXTENSIONS.get(Path(res.file).suffix) != res.kind or not asset(store, res.file).is_file()):
                     raise ValueError('请重新选择缺失的课程附件')
-                if res.ref:
-                    table = 'books' if res.kind == 'book' else 'materials'
-                    if not db.execute(f'SELECT 1 FROM {table} WHERE id=?', (res.ref,)).fetchone():
-                        raise ValueError('所选教材或资料已失效')
+                if res.ref and (lesson.id, res.id, res.kind, res.ref, res.ref_version) not in retained:
+                    if materials is None:
+                        raise ValueError('课程包不能直接指定本机资料或教材')
+                    _bind_reference(db, materials, res)
             _validate_questions(db, lesson)
     db.execute('''INSERT INTO courses(id,subject_id,body,revision,archived,fingerprint,edited,updated_at)
                   VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
@@ -186,17 +263,23 @@ def register(app, store):
         with store.read() as db:
             courses = []
             for row in db.execute('SELECT * FROM courses ORDER BY rowid'):
-                item = json.loads(row['body'])
+                item = _course_body(db, row['body'])
                 item.update(subject_id=row['subject_id'], revision=row['revision'], archived=bool(row['archived']))
                 courses.append(item)
+            resources = {(course['id'], lesson['id']): lesson.get('resources', [])
+                         for course in courses for unit in course['units'] for lesson in unit['lessons']}
             records = []
             for row in db.execute('SELECT * FROM lesson_records ORDER BY updated_at DESC'):
                 value = dict(row)
                 value.update(json.loads(value.pop('data')))
+                # 概览和课堂使用同一份来源键。仅附在响应中，历史文件的页码和书签原样保留。
+                current = resources.get((row['course_id'], row['lesson_id']), [])
+                value['resource_keys'] = {r['id']: resource_key(m.Resource.model_validate(r)) for r in current}
                 records.append(value)
             exam = db.execute("SELECT id,bank_id FROM exam_rounds WHERE json_extract(data,'$.status')='active'").fetchone()
             return {'subjects': subjects(), 'courses': courses, 'records': records,
                     'active': store.meta(db, 'active_lesson'), 'exam': dict(exam) if exam else None,
+                    'last_material': last_material(db),
                     'generation': store.meta(db, 'generation')}
 
     @app.post('/api/courses')
@@ -204,7 +287,8 @@ def register(app, store):
         with store.transaction(request.generation) as db:
             c = request.course
             key = _subject(db, c.subject, c.template, request.subject_id)
-            return _save(db, store, c, key, request.expected_revision, archived=request.archived)
+            return _save(db, store, c, key, request.expected_revision, archived=request.archived,
+                         materials=app.state.materials)
 
     @app.post('/api/courses/attachments')
     def add_local_file(request: m.FileSelect):

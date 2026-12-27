@@ -150,9 +150,10 @@ class Answer(Contract):
 
 
 class Draft(Contract):
-    generation: str
+    generation: str = Field(min_length=1)
     question_id: str
     revision: int = Field(ge=1)
+    expected_revision: int | None = Field(default=None, ge=0)
     answer: Answer
     peeked: bool = False
 
@@ -212,11 +213,16 @@ class ReviewShuffle(Contract):
     generation: str
 
 
-class ReviewDraft(Contract):
+class ReviewAnswer(Contract):
     generation: str
     question_id: str
     revision: int = Field(ge=1)
     answer: Answer
+    expected_revision: int | None = Field(default=None, ge=0)
+
+
+class ReviewDraft(ReviewAnswer):
+    note: str | None = Field(default=None, max_length=2000)
 
 
 class ReviewPeek(Contract):
@@ -224,7 +230,7 @@ class ReviewPeek(Contract):
     question_id: str
 
 
-class ReviewSubmission(ReviewDraft):
+class ReviewSubmission(ReviewAnswer):
     submission_id: str = Field(min_length=8, max_length=100)
 
 
@@ -233,6 +239,7 @@ class ReviewRating(Contract):
     question_id: str
     mastery: Mastery
     note: str = Field(default='', max_length=2000)
+    expected_revision: int | None = Field(default=None, ge=0)
 
 
 class BankWrite(Contract):

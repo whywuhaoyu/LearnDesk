@@ -13,7 +13,8 @@
 ## 字体、图标和媒体
 
 - 界面中文和西文通过系统字体栈显示，不重新分发 Windows 系统字体。文档阅读器采用 PDF.js 自带的标准字体、字符映射和图像解码组件，原始声明见前端清单。
-- 线性界面图标取自 [Lucide](https://lucide.dev/license)。桌面图标和示例内容的说明见下文。Windows WebView2 Runtime 由本机提供，未打入压缩包。
+- 线性界面图标取自 [Lucide](https://lucide.dev/license)。Windows WebView2 Runtime 由本机提供，未打入压缩包。
+- 「知习」应用图标由本项目绘制。概念草图使用 OpenAI 图像生成工具，定稿为手工编写的 SVG 路径，不依赖外部字体。矢量源文件位于 `desktop/loading/icon.svg`，PNG 和多尺寸 ICO 位于 `desktop/icons/`。
 - `examples/evidence` 中的示例课、无声动画短片、讲义和题目由本项目编写，讲义的图表与页面为自制内容。短片用于演示续播和时间点笔记。
 - `examples/java` 使用虚构的工单、接口及代码片段。有关 Spring 和其他技术的延伸阅读仅指向来源网站。示例课和示例程序随本项目采用 MIT 许可。
 - 本机语音功能依赖 sherpa-onnx、ONNX Runtime、sounddevice 和相关原生库，许可见 Python 清单。识别模型、语音包和对话模型需另行准备。

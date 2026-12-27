@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "LearnDesk 本机接口",
-    "version": "0.1.0"
+    "version": "0.2.0"
   },
   "paths": {
     "/api/speech/status": {
@@ -6694,7 +6694,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/learndesk__models__Question-Output"
+                  "$ref": "#/components/schemas/learndesk__models__Question"
                 }
               }
             }
@@ -8418,6 +8418,24 @@
         }
       }
     },
+    "/api/exams/active": {
+      "get": {
+        "summary": "Active",
+        "operationId": "active_api_exams_active_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExamStatus"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/exams/{exam_id}": {
       "get": {
         "summary": "Get",
@@ -9459,6 +9477,70 @@
         }
       }
     },
+    "/api/lessons/{course_id}/{lesson_id}/media/{resource_id}": {
+      "get": {
+        "summary": "Lesson Media",
+        "operationId": "lesson_media_api_lessons__course_id___lesson_id__media__resource_id__get",
+        "parameters": [
+          {
+            "name": "course_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Course Id"
+            }
+          },
+          {
+            "name": "lesson_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Lesson Id"
+            }
+          },
+          {
+            "name": "resource_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Resource Id"
+            }
+          },
+          {
+            "name": "version",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Version"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/lessons/progress": {
       "post": {
         "summary": "Progress",
@@ -9684,10 +9766,1183 @@
           }
         }
       }
+    },
+    "/api/daily/source": {
+      "post": {
+        "summary": "Connect",
+        "operationId": "connect_api_daily_source_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DailySource"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/daily": {
+      "get": {
+        "summary": "Catalogue",
+        "operationId": "catalogue_api_daily_get",
+        "parameters": [
+          {
+            "name": "history",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "History"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 200,
+              "default": "",
+              "title": "Q"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/daily/{day}": {
+      "get": {
+        "summary": "Detail",
+        "operationId": "detail_api_daily__day__get",
+        "parameters": [
+          {
+            "name": "day",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Day"
+            }
+          },
+          {
+            "name": "issue",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Issue"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/daily/{day}/image": {
+      "get": {
+        "summary": "Illustration",
+        "operationId": "illustration_api_daily__day__image_get",
+        "parameters": [
+          {
+            "name": "day",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Day"
+            }
+          },
+          {
+            "name": "issue",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Issue"
+            }
+          },
+          {
+            "name": "channel",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Channel"
+            }
+          },
+          {
+            "name": "name",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Name"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/daily/{day}/favorite": {
+      "post": {
+        "summary": "Favorite",
+        "operationId": "favorite_api_daily__day__favorite_post",
+        "parameters": [
+          {
+            "name": "day",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Day"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DailyFavorite"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/daily/{day}/reading": {
+      "post": {
+        "summary": "Reading",
+        "operationId": "reading_api_daily__day__reading_post",
+        "parameters": [
+          {
+            "name": "day",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Day"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DailyReading"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/daily/{day}/answer": {
+      "post": {
+        "summary": "Answer",
+        "operationId": "answer_api_daily__day__answer_post",
+        "parameters": [
+          {
+            "name": "day",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Day"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DailyAction"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/daily/{day}/review": {
+      "post": {
+        "summary": "Review",
+        "operationId": "review_api_daily__day__review_post",
+        "parameters": [
+          {
+            "name": "day",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Day"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DailyReview"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/daily/{day}/deliver": {
+      "post": {
+        "summary": "Deliver",
+        "operationId": "deliver_api_daily__day__deliver_post",
+        "parameters": [
+          {
+            "name": "day",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Day"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DailyUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/inquiries": {
+      "get": {
+        "summary": "Inquiries",
+        "operationId": "inquiries_api_inquiries_get",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 1000,
+              "default": "",
+              "title": "Q"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 40,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "view",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "all",
+                "any",
+                "recent",
+                "clues",
+                "explained",
+                "verify",
+                "paused",
+                "archived"
+              ],
+              "type": "string",
+              "default": "all",
+              "title": "View"
+            }
+          },
+          {
+            "name": "source",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Source"
+            }
+          },
+          {
+            "name": "courseId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Courseid"
+            }
+          },
+          {
+            "name": "fromDay",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Fromday"
+            }
+          },
+          {
+            "name": "toDay",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Today"
+            }
+          },
+          {
+            "name": "evidence",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Evidence"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "recent",
+                "oldest"
+              ],
+              "type": "string",
+              "default": "recent",
+              "title": "Sort"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Status"
+            }
+          },
+          {
+            "name": "domain",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Domain"
+            }
+          },
+          {
+            "name": "issue",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Issue"
+            }
+          },
+          {
+            "name": "materialId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Materialid"
+            }
+          },
+          {
+            "name": "bookId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Bookid"
+            }
+          },
+          {
+            "name": "channel",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Channel"
+            }
+          },
+          {
+            "name": "sourceDate",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Sourcedate"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Change Inquiry",
+        "operationId": "change_inquiry_api_inquiries_post",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Command"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/inquiries/preferences": {
+      "post": {
+        "summary": "Set Preferences",
+        "operationId": "set_preferences_api_inquiries_preferences_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreferenceWrite"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/inquiries/reminders": {
+      "get": {
+        "summary": "Reminders",
+        "operationId": "reminders_api_inquiries_reminders_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Change Reminder",
+        "operationId": "change_reminder_api_inquiries_reminders_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReminderWrite"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/inquiries/encounter": {
+      "get": {
+        "summary": "Encounter",
+        "description": "首页只返回一个旧问题、原句或检验题面，不返回作答、题解、笔记或草稿。",
+        "operationId": "encounter_api_inquiries_encounter_get",
+        "parameters": [
+          {
+            "name": "courseId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Courseid"
+            }
+          },
+          {
+            "name": "shown",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 256,
+              "default": "",
+              "title": "Shown"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/inquiries/recall": {
+      "get": {
+        "summary": "Recall",
+        "description": "今天只需要各题库的数量和可续接轮次，避免把题面、解析或作答带到首页。",
+        "operationId": "recall_api_inquiries_recall_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/inquiries/weekly": {
+      "get": {
+        "summary": "Weekly",
+        "operationId": "weekly_api_inquiries_weekly_get",
+        "parameters": [
+          {
+            "name": "fromDay",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "title": "Fromday"
+            }
+          },
+          {
+            "name": "toDay",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "title": "Today"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/inquiries/search": {
+      "get": {
+        "summary": "Search",
+        "operationId": "search_api_inquiries_search_get",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 1000,
+              "default": "",
+              "title": "Q"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 40,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/inquiries/clues": {
+      "get": {
+        "summary": "Clues",
+        "operationId": "clues_api_inquiries_clues_get",
+        "parameters": [
+          {
+            "name": "scope",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "enum": [
+                "home",
+                "daily",
+                "manual"
+              ],
+              "type": "string",
+              "title": "Scope"
+            }
+          },
+          {
+            "name": "date",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Date"
+            }
+          },
+          {
+            "name": "issue",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Issue"
+            }
+          },
+          {
+            "name": "channel",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Channel"
+            }
+          },
+          {
+            "name": "id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Change Clue",
+        "operationId": "change_clue_api_inquiries_clues_post",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClueWrite"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/inquiries/preview": {
+      "post": {
+        "summary": "Preview",
+        "operationId": "preview_api_inquiries_preview_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Origin"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/inquiries/{inquiry_id}": {
+      "get": {
+        "summary": "Detail",
+        "operationId": "detail_api_inquiries__inquiry_id__get",
+        "parameters": [
+          {
+            "name": "inquiry_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Inquiry Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
     "schemas": {
+      "ActiveExam": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "bank_id": {
+            "type": "string",
+            "title": "Bank Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "bank_id"
+        ],
+        "title": "ActiveExam"
+      },
       "AiSettings": {
         "properties": {
           "enabled": {
@@ -10145,7 +11400,7 @@
             "title": "Submitted At"
           },
           "question_snapshot": {
-            "$ref": "#/components/schemas/learndesk__models__Question-Output"
+            "$ref": "#/components/schemas/learndesk__models__Question"
           },
           "answer": {
             "$ref": "#/components/schemas/Answer"
@@ -10305,7 +11560,7 @@
         "properties": {
           "questions": {
             "items": {
-              "$ref": "#/components/schemas/learndesk__models__Question-Output"
+              "$ref": "#/components/schemas/learndesk__models__Question"
             },
             "type": "array",
             "title": "Questions"
@@ -10902,7 +12157,7 @@
       "CandidateData": {
         "properties": {
           "question": {
-            "$ref": "#/components/schemas/learndesk__models__Question-Output"
+            "$ref": "#/components/schemas/learndesk__models__Question"
           },
           "warning": {
             "type": "string",
@@ -10933,7 +12188,7 @@
             "title": "Job Id"
           },
           "question": {
-            "$ref": "#/components/schemas/learndesk__models__Question-Output"
+            "$ref": "#/components/schemas/learndesk__models__Question"
           },
           "warning": {
             "type": "string",
@@ -11332,6 +12587,339 @@
         ],
         "title": "CategoryUpdate"
       },
+      "ClueWrite": {
+        "properties": {
+          "generation": {
+            "type": "string",
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Generation"
+          },
+          "inquiryId": {
+            "type": "string",
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Inquiryid"
+          },
+          "id": {
+            "type": "string",
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Id"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "new",
+              "seen",
+              "later",
+              "dismissed",
+              "muted"
+            ],
+            "title": "State"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "generation",
+          "inquiryId",
+          "id",
+          "state"
+        ],
+        "title": "ClueWrite"
+      },
+      "Command": {
+        "properties": {
+          "title": {
+            "type": "string",
+            "maxLength": 1000,
+            "title": "Title",
+            "default": ""
+          },
+          "initial": {
+            "type": "string",
+            "maxLength": 20000,
+            "title": "Initial",
+            "default": ""
+          },
+          "draft": {
+            "type": "string",
+            "maxLength": 20000,
+            "title": "Draft",
+            "default": ""
+          },
+          "draftReason": {
+            "type": "string",
+            "maxLength": 10000,
+            "title": "Draftreason",
+            "default": ""
+          },
+          "draftUncertain": {
+            "type": "string",
+            "maxLength": 10000,
+            "title": "Draftuncertain",
+            "default": ""
+          },
+          "draftEvidenceIds": {
+            "items": {
+              "type": "string",
+              "maxLength": 256,
+              "minLength": 1
+            },
+            "type": "array",
+            "title": "Draftevidenceids",
+            "default": []
+          },
+          "next": {
+            "type": "string",
+            "maxLength": 2000,
+            "title": "Next",
+            "default": ""
+          },
+          "nextDone": {
+            "type": "boolean",
+            "title": "Nextdone",
+            "default": false
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "new",
+              "exploring",
+              "explained",
+              "verified"
+            ],
+            "title": "Status",
+            "default": "new"
+          },
+          "pinned": {
+            "type": "boolean",
+            "title": "Pinned",
+            "default": false
+          },
+          "paused": {
+            "type": "boolean",
+            "title": "Paused",
+            "default": false
+          },
+          "archived": {
+            "type": "boolean",
+            "title": "Archived",
+            "default": false
+          },
+          "trail": {
+            "items": {
+              "$ref": "#/components/schemas/learndesk__inquiry_models__Source"
+            },
+            "type": "array",
+            "title": "Trail",
+            "default": []
+          },
+          "generation": {
+            "type": "string",
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Generation"
+          },
+          "requestId": {
+            "type": "string",
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Requestid"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "create",
+              "edit",
+              "addEvidence",
+              "editEvidence",
+              "removeEvidence",
+              "restoreEvidence",
+              "explain",
+              "check",
+              "recall",
+              "link",
+              "unlink",
+              "merge",
+              "unmerge",
+              "saveNote"
+            ],
+            "title": "Action"
+          },
+          "id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 256,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revision"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/learndesk__inquiry_models__Source"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "parentId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 256,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parentid"
+          },
+          "relatedId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 256,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Relatedid"
+          },
+          "otherId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 256,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Otherid"
+          },
+          "otherRevision": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Otherrevision"
+          },
+          "evidenceId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 256,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evidenceid"
+          },
+          "relation": {
+            "type": "string",
+            "maxLength": 1000,
+            "title": "Relation",
+            "default": "暂时无法判断"
+          },
+          "nature": {
+            "type": "string",
+            "maxLength": 1000,
+            "title": "Nature",
+            "default": "未知"
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 20000,
+            "title": "Note",
+            "default": ""
+          },
+          "upstream": {
+            "type": "string",
+            "maxLength": 2000,
+            "title": "Upstream",
+            "default": ""
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 20000,
+            "title": "Text",
+            "default": ""
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 10000,
+            "title": "Reason",
+            "default": ""
+          },
+          "uncertain": {
+            "type": "string",
+            "maxLength": 10000,
+            "title": "Uncertain",
+            "default": ""
+          },
+          "evidenceIds": {
+            "items": {
+              "type": "string",
+              "maxLength": 256,
+              "minLength": 1
+            },
+            "type": "array",
+            "title": "Evidenceids",
+            "default": []
+          },
+          "basis": {
+            "type": "string",
+            "maxLength": 20000,
+            "title": "Basis",
+            "default": ""
+          },
+          "verified": {
+            "type": "boolean",
+            "title": "Verified",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "generation",
+          "requestId",
+          "action"
+        ],
+        "title": "Command"
+      },
       "ConfirmedPart": {
         "properties": {
           "question_id": {
@@ -11610,6 +13198,446 @@
         ],
         "title": "CreatedJob"
       },
+      "DailyAction": {
+        "properties": {
+          "generation": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Generation"
+          },
+          "issue": {
+            "type": "string",
+            "pattern": "^\\d{3,6}$",
+            "title": "Issue"
+          },
+          "version": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Version"
+          },
+          "channel": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Channel"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Revision"
+          },
+          "number": {
+            "type": "integer",
+            "maximum": 3.0,
+            "minimum": 1.0,
+            "title": "Number"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "hint",
+              "pass",
+              "reveal",
+              "submit"
+            ],
+            "title": "Action"
+          },
+          "answer": {
+            "type": "string",
+            "maxLength": 32,
+            "title": "Answer",
+            "default": ""
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "generation",
+          "issue",
+          "version",
+          "channel",
+          "revision",
+          "number",
+          "action"
+        ],
+        "title": "DailyAction"
+      },
+      "DailyAnchor": {
+        "properties": {
+          "section": {
+            "type": "string",
+            "maxLength": 500,
+            "title": "Section"
+          },
+          "block": {
+            "type": "integer",
+            "maximum": 1000000.0,
+            "minimum": 0.0,
+            "title": "Block"
+          },
+          "ratio": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Ratio"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "section",
+          "block",
+          "ratio"
+        ],
+        "title": "DailyAnchor"
+      },
+      "DailyClip": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Id"
+          },
+          "quote": {
+            "type": "string",
+            "maxLength": 4000,
+            "minLength": 1,
+            "title": "Quote"
+          },
+          "thought": {
+            "type": "string",
+            "maxLength": 4000,
+            "title": "Thought",
+            "default": ""
+          },
+          "section": {
+            "type": "string",
+            "maxLength": 500,
+            "title": "Section",
+            "default": ""
+          },
+          "block": {
+            "type": "integer",
+            "maximum": 1000000.0,
+            "minimum": 0.0,
+            "title": "Block"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          },
+          "contentVersion": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contentversion"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "quote",
+          "block"
+        ],
+        "title": "DailyClip"
+      },
+      "DailyFavorite": {
+        "properties": {
+          "generation": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Generation"
+          },
+          "issue": {
+            "type": "string",
+            "pattern": "^\\d{3,6}$",
+            "title": "Issue"
+          },
+          "version": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Version"
+          },
+          "channel": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Channel"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Revision"
+          },
+          "favorite": {
+            "type": "boolean",
+            "title": "Favorite"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "generation",
+          "issue",
+          "version",
+          "channel",
+          "revision",
+          "favorite"
+        ],
+        "title": "DailyFavorite"
+      },
+      "DailyReading": {
+        "properties": {
+          "generation": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Generation"
+          },
+          "issue": {
+            "type": "string",
+            "pattern": "^\\d{3,6}$",
+            "title": "Issue"
+          },
+          "version": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Version"
+          },
+          "channel": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Channel"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Revision"
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 20000,
+            "title": "Note"
+          },
+          "offset": {
+            "type": "integer",
+            "maximum": 10000000.0,
+            "minimum": 0.0,
+            "title": "Offset"
+          },
+          "read": {
+            "type": "boolean",
+            "title": "Read"
+          },
+          "unfolded": {
+            "type": "boolean",
+            "title": "Unfolded"
+          },
+          "guess": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 4.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Guess"
+          },
+          "favorite": {
+            "type": "boolean",
+            "title": "Favorite",
+            "default": false
+          },
+          "percent": {
+            "type": "integer",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Percent",
+            "default": 0
+          },
+          "anchor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DailyAnchor"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reflection": {
+            "type": "string",
+            "enum": [
+              "",
+              "understood",
+              "unsure",
+              "deeper"
+            ],
+            "title": "Reflection",
+            "default": ""
+          },
+          "clips": {
+            "items": {
+              "$ref": "#/components/schemas/DailyClip"
+            },
+            "type": "array",
+            "maxItems": 250,
+            "title": "Clips"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "generation",
+          "issue",
+          "version",
+          "channel",
+          "revision",
+          "note",
+          "offset",
+          "read",
+          "unfolded"
+        ],
+        "title": "DailyReading"
+      },
+      "DailyReview": {
+        "properties": {
+          "generation": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Generation"
+          },
+          "issue": {
+            "type": "string",
+            "pattern": "^\\d{3,6}$",
+            "title": "Issue"
+          },
+          "version": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Version"
+          },
+          "channel": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Channel"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Revision"
+          },
+          "result": {
+            "type": "string",
+            "enum": [
+              "again",
+              "effort",
+              "easy"
+            ],
+            "title": "Result"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "generation",
+          "issue",
+          "version",
+          "channel",
+          "revision",
+          "result"
+        ],
+        "title": "DailyReview"
+      },
+      "DailySource": {
+        "properties": {
+          "generation": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Generation"
+          },
+          "source": {
+            "type": "string",
+            "maxLength": 1024,
+            "minLength": 1,
+            "title": "Source"
+          },
+          "feedback": {
+            "type": "boolean",
+            "title": "Feedback"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "generation",
+          "source",
+          "feedback"
+        ],
+        "title": "DailySource"
+      },
+      "DailyUpdate": {
+        "properties": {
+          "generation": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Generation"
+          },
+          "issue": {
+            "type": "string",
+            "pattern": "^\\d{3,6}$",
+            "title": "Issue"
+          },
+          "version": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Version"
+          },
+          "channel": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Channel"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Revision"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "generation",
+          "issue",
+          "version",
+          "channel",
+          "revision"
+        ],
+        "title": "DailyUpdate"
+      },
       "Diagram": {
         "properties": {
           "left": {
@@ -11677,6 +13705,7 @@
         "properties": {
           "generation": {
             "type": "string",
+            "minLength": 1,
             "title": "Generation"
           },
           "question_id": {
@@ -11687,6 +13716,18 @@
             "type": "integer",
             "minimum": 1.0,
             "title": "Revision"
+          },
+          "expected_revision": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Revision"
           },
           "answer": {
             "$ref": "#/components/schemas/Answer"
@@ -11706,6 +13747,45 @@
           "answer"
         ],
         "title": "Draft"
+      },
+      "DraftAnchor": {
+        "properties": {
+          "resource_id": {
+            "type": "string",
+            "title": "Resource Id",
+            "default": ""
+          },
+          "seconds": {
+            "type": "number",
+            "maximum": 864000.0,
+            "minimum": 0.0,
+            "title": "Seconds",
+            "default": 0
+          },
+          "handout_id": {
+            "type": "string",
+            "title": "Handout Id",
+            "default": ""
+          },
+          "page": {
+            "type": "integer",
+            "maximum": 100000.0,
+            "minimum": 1.0,
+            "title": "Page",
+            "default": 1
+          },
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,96}$",
+            "title": "Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "title": "DraftAnchor"
       },
       "Evaluation": {
         "properties": {
@@ -11809,6 +13889,7 @@
         "properties": {
           "generation": {
             "type": "string",
+            "minLength": 1,
             "title": "Generation"
           }
         },
@@ -11943,6 +14024,7 @@
         "properties": {
           "generation": {
             "type": "string",
+            "minLength": 1,
             "title": "Generation"
           },
           "request_id": {
@@ -11968,6 +14050,7 @@
         "properties": {
           "generation": {
             "type": "string",
+            "minLength": 1,
             "title": "Generation"
           },
           "question_id": {
@@ -11978,6 +14061,23 @@
             "type": "integer",
             "minimum": 1.0,
             "title": "Revision"
+          },
+          "expected_revision": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Revision"
+          },
+          "timing_only": {
+            "type": "boolean",
+            "title": "Timing Only",
+            "default": false
           },
           "answer": {
             "$ref": "#/components/schemas/Answer"
@@ -12039,7 +14139,7 @@
           "question_snapshot": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/learndesk__models__Question-Output"
+                "$ref": "#/components/schemas/learndesk__models__Question"
               },
               {
                 "type": "null"
@@ -12168,6 +14268,7 @@
         "properties": {
           "generation": {
             "type": "string",
+            "minLength": 1,
             "title": "Generation"
           },
           "index": {
@@ -12188,6 +14289,7 @@
         "properties": {
           "generation": {
             "type": "string",
+            "minLength": 1,
             "title": "Generation"
           },
           "question_id": {
@@ -12207,6 +14309,7 @@
         "properties": {
           "generation": {
             "type": "string",
+            "minLength": 1,
             "title": "Generation"
           },
           "question_id": {
@@ -12272,6 +14375,7 @@
         "properties": {
           "generation": {
             "type": "string",
+            "minLength": 1,
             "title": "Generation"
           },
           "request_id": {
@@ -12351,6 +14455,7 @@
         "properties": {
           "generation": {
             "type": "string",
+            "minLength": 1,
             "title": "Generation"
           },
           "question_ids": {
@@ -12587,6 +14692,7 @@
         "properties": {
           "generation": {
             "type": "string",
+            "minLength": 1,
             "title": "Generation"
           },
           "question_ids": {
@@ -12695,10 +14801,37 @@
         "type": "object",
         "title": "ExamStats"
       },
+      "ExamStatus": {
+        "properties": {
+          "generation": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Generation"
+          },
+          "exam": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ActiveExam"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "generation",
+          "exam"
+        ],
+        "title": "ExamStatus"
+      },
       "ExamSync": {
         "properties": {
           "generation": {
             "type": "string",
+            "minLength": 1,
             "title": "Generation"
           },
           "question_ids": {
@@ -13828,6 +15961,11 @@
             "type": "string",
             "title": "Generation"
           },
+          "active": {
+            "type": "boolean",
+            "title": "Active",
+            "default": true
+          },
           "course_revision": {
             "anyOf": [
               {
@@ -14832,6 +16970,26 @@
         ],
         "title": "OrganizeUndo"
       },
+      "Origin": {
+        "properties": {
+          "generation": {
+            "type": "string",
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Generation"
+          },
+          "source": {
+            "$ref": "#/components/schemas/learndesk__inquiry_models__Source"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "generation",
+          "source"
+        ],
+        "title": "Origin"
+      },
       "Package": {
         "properties": {
           "generation": {
@@ -14858,6 +17016,11 @@
           "generation": {
             "type": "string",
             "title": "Generation"
+          },
+          "active": {
+            "type": "boolean",
+            "title": "Active",
+            "default": true
           },
           "course_revision": {
             "anyOf": [
@@ -14907,9 +17070,21 @@
               "submit",
               "rate",
               "repeat",
-              "review"
+              "review",
+              "hint",
+              "reference"
             ],
             "title": "Action"
+          },
+          "position": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StudyPosition"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "mastery": {
             "anyOf": [
@@ -14944,6 +17119,63 @@
           "action"
         ],
         "title": "PracticeWrite"
+      },
+      "PreferenceWrite": {
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Revision"
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled",
+            "default": true
+          },
+          "home": {
+            "type": "boolean",
+            "title": "Home",
+            "default": true
+          },
+          "daily": {
+            "type": "boolean",
+            "title": "Daily",
+            "default": true
+          },
+          "history": {
+            "type": "boolean",
+            "title": "History",
+            "default": true
+          },
+          "solved": {
+            "type": "boolean",
+            "title": "Solved",
+            "default": false
+          },
+          "hideInFocus": {
+            "type": "boolean",
+            "title": "Hideinfocus",
+            "default": true
+          },
+          "encounters": {
+            "type": "boolean",
+            "title": "Encounters",
+            "default": true
+          },
+          "generation": {
+            "type": "string",
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Generation"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "revision",
+          "generation"
+        ],
+        "title": "PreferenceWrite"
       },
       "PreflightIssue": {
         "properties": {
@@ -15268,7 +17500,7 @@
           "source": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/Source-Input"
+                "$ref": "#/components/schemas/learndesk__models__Source"
               },
               {
                 "type": "null"
@@ -15868,6 +18100,50 @@
         ],
         "title": "RecentReading"
       },
+      "ReminderWrite": {
+        "properties": {
+          "generation": {
+            "type": "string",
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Generation"
+          },
+          "requestId": {
+            "type": "string",
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Requestid"
+          },
+          "source": {
+            "$ref": "#/components/schemas/learndesk__inquiry_models__Source"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Revision"
+          },
+          "next": {
+            "type": "string",
+            "maxLength": 2000,
+            "title": "Next"
+          },
+          "nextDone": {
+            "type": "boolean",
+            "title": "Nextdone",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "generation",
+          "requestId",
+          "source",
+          "revision",
+          "next"
+        ],
+        "title": "ReminderWrite"
+      },
       "Resource": {
         "properties": {
           "id": {
@@ -15909,6 +18185,12 @@
             "type": "string",
             "maxLength": 128,
             "title": "Ref",
+            "default": ""
+          },
+          "ref_version": {
+            "type": "string",
+            "pattern": "^(?:[a-f0-9]{64})?$",
+            "title": "Ref Version",
             "default": ""
           },
           "text": {
@@ -16125,6 +18407,30 @@
           },
           "answer": {
             "$ref": "#/components/schemas/Answer"
+          },
+          "expected_revision": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Revision"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
           }
         },
         "additionalProperties": false,
@@ -16288,6 +18594,18 @@
             "maxLength": 2000,
             "title": "Note",
             "default": ""
+          },
+          "expected_revision": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Revision"
           }
         },
         "additionalProperties": false,
@@ -16433,6 +18751,18 @@
           },
           "answer": {
             "$ref": "#/components/schemas/Answer"
+          },
+          "expected_revision": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Revision"
           },
           "submission_id": {
             "type": "string",
@@ -16830,174 +19160,6 @@
           "rows"
         ],
         "title": "SheetPreview"
-      },
-      "Source-Input": {
-        "properties": {
-          "document_id": {
-            "type": "string",
-            "title": "Document Id",
-            "default": ""
-          },
-          "kind": {
-            "type": "string",
-            "enum": [
-              "pdf",
-              "docx",
-              "sheet",
-              "text"
-            ],
-            "title": "Kind",
-            "default": "pdf"
-          },
-          "page_start": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": 1.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Page Start"
-          },
-          "page_end": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": 1.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Page End"
-          },
-          "block_start": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": 1.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Block Start"
-          },
-          "block_end": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": 1.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Block End"
-          },
-          "sheet": {
-            "type": "string",
-            "title": "Sheet",
-            "default": ""
-          },
-          "row_start": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": 1.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Row Start"
-          },
-          "row_end": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": 1.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Row End"
-          },
-          "line_start": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": 1.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Line Start"
-          },
-          "line_end": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": 1.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Line End"
-          },
-          "book_id": {
-            "type": "string",
-            "title": "Book Id",
-            "default": ""
-          },
-          "book_version": {
-            "type": "string",
-            "title": "Book Version",
-            "default": ""
-          },
-          "book_location": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": 1.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Book Location"
-          },
-          "book_location_unit": {
-            "type": "string",
-            "enum": [
-              "chapter",
-              "page",
-              ""
-            ],
-            "title": "Book Location Unit",
-            "default": ""
-          },
-          "book_offset": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": 0.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Book Offset"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "title": "Source"
       },
       "SourceBlock": {
         "properties": {
@@ -17513,6 +19675,37 @@
         ],
         "title": "State"
       },
+      "StudyPosition": {
+        "properties": {
+          "resource_id": {
+            "type": "string",
+            "title": "Resource Id",
+            "default": ""
+          },
+          "seconds": {
+            "type": "number",
+            "maximum": 864000.0,
+            "minimum": 0.0,
+            "title": "Seconds",
+            "default": 0
+          },
+          "handout_id": {
+            "type": "string",
+            "title": "Handout Id",
+            "default": ""
+          },
+          "page": {
+            "type": "integer",
+            "maximum": 100000.0,
+            "minimum": 1.0,
+            "title": "Page",
+            "default": 1
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "StudyPosition"
+      },
       "SubjectWrite": {
         "properties": {
           "generation": {
@@ -17579,6 +19772,7 @@
         "properties": {
           "generation": {
             "type": "string",
+            "minLength": 1,
             "title": "Generation"
           },
           "question_id": {
@@ -17589,6 +19783,18 @@
             "type": "integer",
             "minimum": 1.0,
             "title": "Revision"
+          },
+          "expected_revision": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Revision"
           },
           "answer": {
             "$ref": "#/components/schemas/Answer"
@@ -18075,7 +20281,7 @@
             "default": ""
           },
           "question_snapshot": {
-            "$ref": "#/components/schemas/learndesk__models__Question-Output"
+            "$ref": "#/components/schemas/learndesk__models__Question"
           },
           "prompt": {
             "type": "string",
@@ -18834,9 +21040,38 @@
       },
       "learndesk__course_models__NoteWrite": {
         "properties": {
+          "resource_id": {
+            "type": "string",
+            "title": "Resource Id",
+            "default": ""
+          },
+          "seconds": {
+            "type": "number",
+            "maximum": 864000.0,
+            "minimum": 0.0,
+            "title": "Seconds",
+            "default": 0
+          },
+          "handout_id": {
+            "type": "string",
+            "title": "Handout Id",
+            "default": ""
+          },
+          "page": {
+            "type": "integer",
+            "maximum": 100000.0,
+            "minimum": 1.0,
+            "title": "Page",
+            "default": 1
+          },
           "generation": {
             "type": "string",
             "title": "Generation"
+          },
+          "active": {
+            "type": "boolean",
+            "title": "Active",
+            "default": true
           },
           "course_revision": {
             "anyOf": [
@@ -18882,30 +21117,6 @@
             "maxLength": 200000,
             "minLength": 1,
             "title": "Body"
-          },
-          "resource_id": {
-            "type": "string",
-            "title": "Resource Id",
-            "default": ""
-          },
-          "seconds": {
-            "type": "number",
-            "maximum": 864000.0,
-            "minimum": 0.0,
-            "title": "Seconds",
-            "default": 0
-          },
-          "page": {
-            "type": "integer",
-            "maximum": 100000.0,
-            "minimum": 1.0,
-            "title": "Page",
-            "default": 1
-          },
-          "handout_id": {
-            "type": "string",
-            "title": "Handout Id",
-            "default": ""
           }
         },
         "additionalProperties": false,
@@ -18924,6 +21135,11 @@
           "generation": {
             "type": "string",
             "title": "Generation"
+          },
+          "active": {
+            "type": "boolean",
+            "title": "Active",
+            "default": true
           },
           "course_revision": {
             "anyOf": [
@@ -18963,11 +21179,6 @@
             ],
             "title": "Done"
           },
-          "active": {
-            "type": "boolean",
-            "title": "Active",
-            "default": true
-          },
           "page_only": {
             "type": "boolean",
             "title": "Page Only",
@@ -18984,6 +21195,16 @@
               }
             ],
             "title": "Note Draft"
+          },
+          "note_draft_anchor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DraftAnchor"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "cursor": {
             "type": "string",
@@ -19057,6 +21278,412 @@
         ],
         "title": "ProgressWrite"
       },
+      "learndesk__inquiry_models__Source": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Kind"
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 1000,
+            "title": "Title"
+          },
+          "courseId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 256,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Courseid"
+          },
+          "lessonId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 256,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lessonid"
+          },
+          "courseTitle": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 1000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Coursetitle"
+          },
+          "lessonTitle": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 1000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lessontitle"
+          },
+          "videoId": {
+            "type": "string",
+            "maxLength": 512,
+            "title": "Videoid",
+            "default": ""
+          },
+          "videoKey": {
+            "type": "string",
+            "maxLength": 512,
+            "title": "Videokey",
+            "default": ""
+          },
+          "handoutId": {
+            "type": "string",
+            "maxLength": 512,
+            "title": "Handoutid",
+            "default": ""
+          },
+          "handoutKey": {
+            "type": "string",
+            "maxLength": 512,
+            "title": "Handoutkey",
+            "default": ""
+          },
+          "resourceId": {
+            "type": "string",
+            "maxLength": 512,
+            "title": "Resourceid",
+            "default": ""
+          },
+          "materialId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 256,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Materialid"
+          },
+          "bookId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 256,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bookid"
+          },
+          "noteId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 256,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Noteid"
+          },
+          "labId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 256,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Labid"
+          },
+          "bankId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 256,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bankid"
+          },
+          "questionId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 256,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Questionid"
+          },
+          "practiceId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 256,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Practiceid"
+          },
+          "clipId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 256,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Clipid"
+          },
+          "fileId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 256,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fileid"
+          },
+          "inquiryId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 256,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Inquiryid"
+          },
+          "author": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 1000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Author"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          },
+          "date": {
+            "type": "string",
+            "maxLength": 10,
+            "title": "Date",
+            "default": ""
+          },
+          "issue": {
+            "type": "string",
+            "maxLength": 6,
+            "title": "Issue",
+            "default": ""
+          },
+          "channel": {
+            "type": "string",
+            "maxLength": 64,
+            "title": "Channel",
+            "default": ""
+          },
+          "version": {
+            "type": "string",
+            "maxLength": 256,
+            "title": "Version",
+            "default": ""
+          },
+          "contentVersion": {
+            "type": "string",
+            "maxLength": 64,
+            "title": "Contentversion",
+            "default": ""
+          },
+          "section": {
+            "type": "string",
+            "maxLength": 2000,
+            "title": "Section",
+            "default": ""
+          },
+          "quote": {
+            "type": "string",
+            "maxLength": 20000,
+            "title": "Quote",
+            "default": ""
+          },
+          "mark": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mark"
+          },
+          "domain": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 1000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Domain"
+          },
+          "fields": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 1000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fields"
+          },
+          "question": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Question"
+          },
+          "position": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Position"
+          },
+          "block": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Block"
+          },
+          "page": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page"
+          },
+          "seconds": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seconds"
+          },
+          "offset": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Offset"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "title"
+        ],
+        "title": "Source"
+      },
       "learndesk__material_models__NoteWrite": {
         "properties": {
           "generation": {
@@ -19126,7 +21753,7 @@
         ],
         "title": "Write"
       },
-      "learndesk__models__Question-Output": {
+      "learndesk__models__Question": {
         "properties": {
           "id": {
             "type": "string",

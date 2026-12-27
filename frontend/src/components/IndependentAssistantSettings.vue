@@ -53,7 +53,7 @@ defineExpose({unsaved,busy})
     <button :class="{active:config.provider==='local'}" :aria-pressed="config.provider==='local'" :disabled="busy" @click="config.provider='local'">本机模型</button>
     <button :class="{active:config.provider==='external'}" :aria-pressed="config.provider==='external'" :disabled="busy" @click="config.provider='external'">在线模型</button>
   </div>
-  <p class="hint">{{config.provider==='local'?'本机模式使用 LearnDesk 已有的 Ollama 模型。':'在线模式使用你填写的接口。首次发送前会说明资料范围。'}}</p>
+  <p class="hint">{{config.provider==='local'?'本机模式使用知习已配置的 Ollama 模型。':'在线模式使用你填写的接口。首次发送前会说明资料范围。'}}</p>
   <div v-if="config.provider==='external'" class="fields">
     <header><strong>在线接口配置</strong><small>兼容聊天补全协议</small></header>
     <label>接口地址<input v-model.trim="config.base_url" :disabled="busy" type="url" placeholder="https://example.com/v1" autocomplete="off"/><small>填写服务提供的聊天补全接口基础地址。</small></label>

@@ -3,12 +3,15 @@ import {computed,nextTick,ref} from 'vue'
 import {ArrowDown,ArrowUp,BookOpen,ChevronDown,ChevronRight,FileText,GripVertical,Link,Paperclip,Play,Plus,Save,X} from 'lucide-vue-next'
 import {api,pickFile} from '../api'
 import {freshCourse,freshLesson,freshUnit,lessons,templates,uid,type Course,type DeskData,type Lesson,type Resource,type Subject,type Unit} from '../course'
+import {libraryResource,librarySources} from '../courseLibrary'
 import {blankQuestion,copy,kinds,type Bank,type Question} from '../types'
+import CourseFromLibrary from './CourseFromLibrary.vue'
 import QuestionEditor from './QuestionEditor.vue'
 
-const props=defineProps<{data:DeskData;course?:Course;subject?:Subject;banks:Bank[]}>()
-const emit=defineEmits<{saved:[id:string];back:[];message:[s:string]}>()
+const props=defineProps<{data:DeskData;course?:Course;subject?:Subject;banks:Bank[];collect?:boolean}>()
+const emit=defineEmits<{saved:[id:string];back:[];library:[];message:[s:string]}>()
 const model=ref(props.course?copy(props.course):freshCourse(props.subject))
+const initialLesson=props.course?'':JSON.stringify(model.value.units[0].lessons[0])
 const saved=ref(JSON.stringify(model.value)),busy=ref(false),error=ref(''),preview=ref(false)
 const available=computed(()=>props.data.subjects.filter(s=>!s.archived))
 const subjectId=ref(model.value.subject_id),newSubject=ref(!subjectId.value)
@@ -19,6 +22,7 @@ const collapsed=ref<string[]>([])
 const selected=ref<Question>(),addLink=ref(false),assign=ref(false),search=ref('')
 const link=ref<Resource>({id:'',title:'',url:'',kind:'video',page:1})
 const choices=ref<Resource[]>([])
+const choiceLimit=ref(50)
 const bankChoice=ref(''),questionSearch=ref(''),linked=ref<string[]>([])
 const bankQuestions=ref<Question[]>([]),titles=ref<Record<string,string>>({})
 const filtered=computed(()=>{
@@ -38,7 +42,21 @@ function linkSelected(){
 }
 const pendingRemoval=ref<{kind:'unit'|'lesson';id:string}>()
 const selection=computed(()=>({title:lesson.value?.title||unit.value.title,label:'第 '+(unitIndex.value+1)+' 单元'+(lesson.value?' · 第 '+(lessonIndex.value+1)+' 节':'')}))
-const dirty=computed(()=>saved.value!==JSON.stringify(model.value)||!!selected.value||addLink.value||!!bankChoice.value||busy.value)
+const collecting=ref(props.collect),collector=ref<{dirty:boolean}>()
+function backFromLibrary(){
+  collecting.value=false
+  if(props.collect&&saved.value===JSON.stringify(model.value))emit('back')
+}
+function fromLibrary(rows:Lesson[]){
+  if(!rows.length)return
+  const existing=unit.value.lessons
+  if(existing.length===1&&JSON.stringify(existing[0])===initialLesson)existing.splice(0,1)
+  const index=existing.length
+  existing.push(...rows)
+  collecting.value=false
+  focus(unitIndex.value,index)
+}
+const dirty=computed(()=>!!collector.value?.dirty||saved.value!==JSON.stringify(model.value)||!!selected.value||addLink.value||!!bankChoice.value||busy.value)
 function group(){
   const s=props.data.subjects.find(v=>v.id===subjectId.value)
   if(!s){model.value.subject='';newSubject.value=true;model.value.subject_id='';return}
@@ -106,8 +124,15 @@ function setPrimary(r:Resource){
 function append(r:Resource){
   if(!lesson.value)return
   if(r.kind==='video'&&!lesson.value.resources.some(x=>x.kind==='video'))r.primary=true
+  if(r.kind==='pdf')r.page??=1
   lesson.value.resources.push(r)
   addLink.value=false;assign.value=false
+}
+function detach(n:number){
+  if(!lesson.value)return
+  const [removed]=lesson.value.resources.splice(n,1)
+  const next=lesson.value.resources.find(r=>r.kind==='video')
+  if(removed.primary&&next)setPrimary(next)
 }
 function newLink(kind:'video'|'text'){
   link.value={id:uid(),title:'',url:'',kind,page:1};addLink.value=true
@@ -131,10 +156,8 @@ async function local(){
   if(path)append(await api<Resource>('/courses/attachments',{generation:props.data.generation,path}))
 }
 async function library(){
-  const [a,b]=await Promise.all([api('/books'),api('/materials?page_size=50&q='+encodeURIComponent(search.value))])
-  choices.value=[...a.items.filter((x:{title:string})=>x.title.includes(search.value)).map((x:any)=>({id:uid(),kind:'book',ref:x.id,title:x.title})),
-    ...b.items.filter((x:{kind:string})=>x.kind!=='bank').map((x:any)=>({id:uid(),kind:'material',ref:x.id,title:x.title}))]
-  assign.value=true
+  choices.value=(await librarySources(search.value)).map(libraryResource)
+  choiceLimit.value=50
 }
 function addQuestion(q:Question){
   if(!lesson.value)return
@@ -151,6 +174,9 @@ function check(){
     for(const [j,v] of u.lessons.entries()){
       if(!v.title.trim()||!Number.isInteger(v.minutes)||v.minutes<1||v.minutes>1440){
         focus(i,j);throw Error('请填写小节标题和 1 到 1440 分钟内的预计时长。')
+      }
+      if(v.resources.some(r=>r.kind==='pdf'&&(!r.page||!Number.isInteger(r.page)||r.page<1||r.page>100000))){
+        focus(i,j);throw Error('请为讲义填写 1 到 100000 之间的整数页码。')
       }
     }
   }
@@ -177,7 +203,8 @@ async function commit(){
 defineExpose({dirty})
 </script>
 <template>
-  <section class="compose">
+  <CourseFromLibrary v-if="collecting" ref="collector" :banks="banks" @apply="fromLibrary" @back="backFromLibrary" @library="emit('library')"/>
+  <section v-else class="compose">
     <div class="ui tree">
       <header class="row between"><b>课程大纲</b><small>{{model.units.length}} 单元 · {{lessons(model).length}} 节</small>
         <button class="compact" title="添加单元" aria-label="添加单元" @click="appendUnit"><Plus/></button>
@@ -202,6 +229,7 @@ defineExpose({dirty})
     <div class="ui form-area">
       <header class="row">
         <span class="grow clip">{{selection.label}}</span>
+        <button :disabled="busy" @click="collecting=true">从资料添加</button>
         <button v-if="lesson" @click="preview=!preview"><BookOpen/>{{preview?'返回编辑':'预览'}}</button>
         <button class="primary" :disabled="busy" @click="run(commit)"><Save/>保存课程</button>
         <button class="compact" aria-label="关闭编辑器" @click="emit('back')"><X/></button>
@@ -237,13 +265,13 @@ defineExpose({dirty})
                 <b class="grow">视频和资料</b><button class="link" @click="run(local)"><Paperclip/>本地文件</button>
                 <button class="link" @click="newLink('video')"><Link/>链接</button>
                 <button class="link" @click="newLink('text')"><FileText/>正文</button>
-                <button class="link" @click="run(library)"><BookOpen/>资料库</button>
+                <button class="link" :disabled="busy" @click="assign=true;run(library)"><BookOpen/>资料库</button>
               </div>
               <div v-for="(r,n) in lesson.resources" :key="r.id" class="row resource">
                 <Play v-if="r.kind==='video'"/><FileText v-else/><span class="clip grow" :title="r.title">{{r.title}}</span>
                 <button v-if="r.kind==='video'" :class="r.primary?'active':'plain'" @click="setPrimary(r)">{{r.primary?'主课':'设为主课'}}</button>
                 <label v-if="r.kind==='pdf'" class="page">建议页<input type="number" v-model.number="r.page" min="1"/></label>
-                <button class="compact" aria-label="取消关联" @click="lesson.resources.splice(n,1)"><X/></button>
+                <button class="compact" aria-label="取消关联" @click="detach(n)"><X/></button>
               </div>
             </section>
             <section class="stack">
@@ -337,9 +365,16 @@ defineExpose({dirty})
       </form>
       <section v-else class="ui popup stack">
         <div class="row between"><h3>关联教材和资料</h3><button class="compact" aria-label="关闭" @click="assign=false"><X/></button></div>
-        <div class="row"><input placeholder="按标题查找" v-model.trim="search" @keyup.enter="run(library)"/><button @click="run(library)">查找</button></div>
-        <small v-if="!choices.length">没有匹配资料。也可以在本节中直接添加文件。</small>
-        <button v-for="item in choices" :key="item.id" class="plain" @click="append(item)">{{item.title}}</button>
+        <div class="row"><input placeholder="按标题查找" v-model.trim="search" :disabled="busy" @keyup.enter="run(library)"/><button :disabled="busy" @click="run(library)">查找</button></div>
+        <small v-if="busy" role="status">正在查找资料…</small>
+        <p v-else-if="error" class="error-text" role="alert">{{error}}</p>
+        <small v-else-if="!choices.length">没有匹配资料。也可以在本节中直接添加文件。</small>
+        <template v-else>
+          <button v-for="item in choices.slice(0,choiceLimit)" :key="item.id" class="plain" @click="append(item)">
+            <small>{{item.kind==='video'?'视频':item.kind==='pdf'?'PDF':item.kind==='book'?'教材':'笔记'}}</small>{{item.title}}
+          </button>
+          <button v-if="choiceLimit<choices.length" class="link" @click="choiceLimit+=50">显示更多</button>
+        </template>
       </section>
     </div>
   </section>

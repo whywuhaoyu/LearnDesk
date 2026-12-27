@@ -1,14 +1,16 @@
 <script setup lang="ts">
+import {inquiryReady,captureInquiry,type CaptureMode,type InquirySource} from '../inquiry'
+import {captureReading} from '../readingInquiry'
 import {computed,onMounted,onUnmounted,ref,watch} from 'vue'
 import {ArrowLeft,ChevronRight,RefreshCw} from 'lucide-vue-next'
 import {ApiError} from '../api'
 import type {MaterialItem} from '../material_types'
 import {encodeId,requestId,workbenchApi,workbenchError,workbenchTime,type HistoryPage,type HistoryDetail,type HistoryItem} from '../workbench'
 import {renderMaterialMarkdown} from '../materials'
-const props=defineProps<{generation:string}>()
+const props=defineProps<{generation:string;revisit?:InquirySource;initialQuery?:string;initialPage?:number}>()
 const emit=defineEmits<{'open-material':[id:string];saved:[item:MaterialItem]}>()
 const result=ref<HistoryPage>({items:[],total:0,page:1,page_size:20}),detail=ref<HistoryDetail|null>(null),selected=ref<string[]>([])
-const query=ref(''),page=ref(1),error=ref(''),busy=ref(false),notice=ref(''),savedNote=ref<MaterialItem|null>(null),abandonConfirm=ref(false)
+const query=ref(props.initialQuery||''),page=ref(props.initialPage||1),error=ref(''),busy=ref(false),notice=ref(''),savedNote=ref<MaterialItem|null>(null),abandonConfirm=ref(false)
 type PendingCopy={key:string;body:{generation:string;request_id:string;title:string;record_ids:string[]}}
 const pendingCopy=ref<PendingCopy|null>(null),blocked=computed(()=>busy.value||!!pendingCopy.value)
 let sequence=0,disposed=false
@@ -29,7 +31,7 @@ async function load(){
   try{const params=new URLSearchParams({kind:'chat',q:query.value,page:String(page.value),page_size:'20'});const value=await workbenchApi<HistoryPage>('/history?'+params);if(!disposed&&n===sequence)result.value=value}
   catch(e){if(!disposed&&n===sequence)error.value=workbenchError(e)}finally{if(!disposed&&n===sequence)busy.value=false}
 }
-async function open(item:HistoryItem){
+async function open(item:Pick<HistoryItem,'id'>){
   if(blocked.value)return
   const n=++sequence;busy.value=true;error.value='';selected.value=[];savedNote.value=null
   try{const value=await workbenchApi<HistoryDetail>('/history/chat/'+encodeId(item.id)+'?page=1&page_size=30');if(!disposed&&n===sequence)detail.value=value}
@@ -60,9 +62,27 @@ function back(){if(blocked.value)return;++sequence;detail.value=null;selected.va
 function turnPage(delta:number){if(blocked.value)return;page.value+=delta;void load()}
 async function flush(){if(pendingCopy.value)throw new Error('另存问答的结果尚未确认，请先重试原请求或核对后停止重试。')}
 watch(()=>props.generation,()=>{++sequence;busy.value=false;detail.value=null;selected.value=[];savedNote.value=null;notice.value='';error.value='';page.value=1;abandonConfirm.value=false;recoverPending();void load()})
-onMounted(()=>{recoverPending();void load()})
+onMounted(async()=>{recoverPending();await load();if(!disposed&&props.revisit?.kind==='assistant'&&props.revisit.questionId)await open({id:props.revisit.questionId})})
 onUnmounted(()=>{disposed=true;++sequence})
-defineExpose({flush})
+function source(record?:HistoryDetail['records'][number]):InquirySource|undefined{
+  const d=detail.value
+  if(!d)return
+  let text=record?.text
+  const selected=window.getSelection()
+  if(record&&selected&&!selected.isCollapsed){
+    const node=selected.anchorNode?.parentElement?.closest<HTMLElement>('[data-record]')
+    if(node?.dataset.record===record.id&&node.contains(selected.focusNode))text=selected.toString().trim()||text
+  }
+  return {kind:'assistant',title:d.item.title.slice(0,1000),questionId:d.item.id,
+    mark:record?.role==='assistant'?'助手回答':record?.role==='user'?'我的提问':record?'引用依据（保存时快照）':'问答记录',quote:text}
+}
+function capture(mode:CaptureMode='new',record?:HistoryDetail['records'][number]){
+  const here=source(record)
+  if(!here){captureInquiry(undefined,mode);return}
+  captureReading(here,mode,mode==='new'?here.title:'',record?.role==='assistant'?'AI 辅助解释':undefined)
+}
+function position(){return {source:source(),query:query.value,page:page.value}}
+defineExpose({flush,capture,position})
 </script>
 <template>
 <section class="local-history" aria-label="本地问答记录">
@@ -76,7 +96,12 @@ defineExpose({flush})
     <footer><button :disabled="page<=1||blocked" @click="turnPage(-1)">上一页</button><span>{{page}} / {{Math.max(1,Math.ceil(result.total/result.page_size))}}</span><button :disabled="page*result.page_size>=result.total||blocked" @click="turnPage(1)">下一页</button></footer>
   </template>
   <template v-else><button :disabled="blocked" @click="back"><ArrowLeft/>返回列表</button><h3>{{detail.item.title}}</h3>
-    <article v-for="record in detail.records" :key="record.id" class="record"><label v-if="record.role==='user'||record.role==='assistant'"><input type="checkbox" :checked="selected.includes(record.id)" :disabled="blocked" @change="toggle(record.id)"/><span>{{record.role==='user'?'我的提问':'助手回答'}}</span></label><strong v-else>{{record.title||'引用依据'}}</strong><div class="workbench-markdown" v-html="renderMaterialMarkdown(record.text)"/></article>
+    <article v-for="record in detail.records" :key="record.id" class="record" :data-record="record.id"><label v-if="record.role==='user'||record.role==='assistant'"><input type="checkbox" :checked="selected.includes(record.id)" :disabled="blocked" @change="toggle(record.id)"/><span>{{record.role==='user'?'我的提问':'助手回答'}}</span></label><strong v-else>{{record.title||'引用依据'}}</strong><div class="workbench-markdown" v-html="renderMaterialMarkdown(record.text)"/>
+      <div v-if="inquiryReady&&record.text" class="history-actions" @mousedown.prevent>
+        <button v-if="record.role==='user'" @click="capture('new',record)">记为个人问题</button>
+        <button @click="capture('evidence',record)">{{record.role==='user'?'补到已有问题':record.role==='assistant'?'将回答补到问题':'引用为证据'}}</button>
+      </div>
+    </article>
     <button class="primary" :disabled="blocked||!selected.length" @click="save">另存为笔记</button>
   </template>
 </section>

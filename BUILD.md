@@ -42,7 +42,7 @@ $run = Join-Path "$PWD\build" ([guid]::NewGuid().ToString("N"))
 & $python scripts/smoke.py $stage "$run\check"
 & $python scripts/demo.py "$run\demo"
 $env:LEARNDESK_DATA = "$run\demo"
-& "$stage\${n}.exe"
+& "$stage\LearnDesk.exe"
 ```
 
 `smoke.py` 会先启动打包后的服务，核对产品、版本、进程和空库，再用单独的演示库在 Edge 中操作页面。最后两行用于人工检查桌面窗口。请先正常退出已打开的知习，同一标识的第二个进程会唤起原窗口。环境变量只在当前终端及子进程生效。再次测试时重新生成 `$run`。

@@ -5,7 +5,8 @@ import MasteryPicker from './MasteryPicker.vue'
 import SpeechInput from './SpeechInput.vue'
 import {speechAnswerLimit,type SpeechContext} from '../speech'
 import {computed,nextTick,onMounted,onUnmounted,ref,watch,type UnwrapNestedRefs} from 'vue'
-import {ChevronLeft,ChevronRight,ChevronDown,Shuffle,RotateCcw,Check,Eye,EyeOff,Send,Search,SlidersHorizontal,MoreHorizontal,X,CheckCheck,BookOpen,LayoutGrid,PanelRight} from 'lucide-vue-next'
+import {CircleCheck,AlertCircle,MessageCircleQuestion,Link2,ChevronLeft,ChevronRight,ChevronDown,Shuffle,RotateCcw,Check,Eye,EyeOff,Send,Search,SlidersHorizontal,MoreHorizontal,X,CheckCheck,BookOpen,LayoutGrid,PanelRight} from 'lucide-vue-next'
+import {captureInquiry,markInquiry,inquiryDialogOpen} from '../inquiry'
 import type {Desk} from '../desk'
 import {api} from '../api'
 import {kinds,ratings,sources,answerText,subjective,type Mastery} from '../types'
@@ -20,6 +21,7 @@ onUnmounted(()=>layout.removeEventListener('change',changeSize))
 const extraOpen=ref(false),moreOpen=ref(false),ribbonRef=ref<HTMLElement|null>(null)
 const extraSelection=ref({priority:d.session.priority,question_type:d.session.question_type,range:d.session.range,order:d.session.order})
 const bank=computed(()=>d.banks.find(b=>b.id===d.bankId))
+const recoverySaved=computed(()=>d.saveState==='已写入恢复日志，等待恢复')
 const total=computed(()=>d.session.queue.length)
 const answered=computed(()=>d.session.queue.filter(k=>!!d.progress[k]?.last_id&&!d.progress[k]?.editing).length)
 const counter=(n:number)=>String(n).padStart(2,'0')
@@ -31,10 +33,17 @@ function color(id:string){
   if(p.draft?.text||p.draft?.choices?.length||Object.values(p.draft.parts||{}).some(v=>v.trim()))return 'draft'
   return ''
 }
+function saveDoubt(evidence=false){
+  if(!q.value||!reference.value||d.examMode)return
+  const source={kind:'practice',bankId:d.bankId,questionId:q.value.id,title:reference.value.title.slice(0,200),quote:reference.value.title.slice(0,20000)}
+  if(evidence)captureInquiry(source,'evidence')
+  else markInquiry(source)
+}
 const showNumberSearch=computed(()=>d.session.queue.length>15||!!search.value)
 function keyboard(e:KeyboardEvent){
-  if(e.defaultPrevented||props.bankPickerOpen||d.dialog||d.busy||document.querySelector('dialog[open]'))return
-  if(e.key==='Escape')closeMenus()
+  if(e.defaultPrevented||e.isComposing||e.keyCode===229||inquiryDialogOpen.value||document.querySelector('[aria-modal="true"]')||props.bankPickerOpen||d.dialog||d.busy||document.querySelector('dialog[open]'))return
+  if(e.key==='Escape'){closeMenus();return}
+  if(filterOpen.value||extraOpen.value||moreOpen.value)return
   if(e.ctrlKey&&e.key==='Enter'&&q.value&&r.value.editing&&!d.session.completed){
     e.preventDefault();void d.run(()=>d.submit())
   }
@@ -60,8 +69,15 @@ const shownReference=computed(()=>!referenceCollapsed.value&&(r.value.peeked||!r
 const questionMap=computed(()=>new Map(d.questions.map(q=>[q.id,q])))
 const directory=computed(()=>d.session.queue.map((id,index)=>({q:questionMap.value.get(id),index})).filter(v=>v.q&&(!search.value||[v.q.title,v.q.number,v.q.chapter].join(' ').includes(search.value))))
 const reference=computed(()=>((!r.value.editing&&d.latest)?d.latest.question_snapshot:q.value))
+const submittedOptions=computed(()=>{
+  const question=reference.value,attempt=d.latest
+  if(r.value.editing||!attempt||!question||subjective(question.question_type))return []
+  const options=question.question_type==='true_false'?[{id:'true',text:'正确'},{id:'false',text:'错误'}]:question.options
+  return options.map(option=>({...option,chosen:attempt.answer.choices.includes(option.id)}))
+})
 const points=computed(()=>reference.value?.reference.split('\n').map((text,index)=>({text,index})).filter(p=>p.text.trim())||[])
 const checkedPoints=computed(()=>d.latest?.missed_points||[])
+const choiceResult=computed(()=>submittedOptions.value.length&&d.latest?.evaluation?.kind==='objective'?d.latest.evaluation:null)
 const reviewJob=computed(()=>d.jobs.find(j=>j.kind==='evaluation'&&j.data.attempt_id===d.latest?.id))
 // 覆盖率支持中文字、英文词与数字（适配多学科），按提交快照计算；不依赖模型，也不写入掌握标记。
 const answerMatch=computed(()=>{
@@ -82,11 +98,29 @@ watch([()=>q.value?.id,()=>r.value.editing,()=>r.value.last_id,()=>d.session.com
   if(id!==previousId||editing||completed!==wasCompleted)referenceCollapsed.value=true
   else if(last&&last!==previousLast)referenceCollapsed.value=false
 })
+async function recordReference(){
+  if(!r.value.editing)return
+  // 首次查看的写入失败时，peeked 已在本地更新。再次打开前仍需确认草稿已保存。
+  if(r.value.peeked)await d.flush()
+  else await d.peek()
+}
+async function togglePrevious(){
+  if(showPrevious.value){showPrevious.value=false;return}
+  await d.run(async()=>{
+    await recordReference()
+    showPrevious.value=true
+  })
+}
+async function beforeSource(){
+  if(!r.value.editing)return
+  const saved=await d.run(async()=>{await recordReference();return true})
+  if(!saved)throw new Error('查看记录尚未保存')
+}
 async function toggleReference(){
   if(d.busy)return
   await d.run(async()=>{
     if(shownReference.value){referenceCollapsed.value=true;return}
-    if(r.value.editing&&!r.value.peeked)await d.peek()
+    await recordReference()
     referenceCollapsed.value=false
   })
   // 等待操作锁解除及按钮切换后再交接焦点，避免焦点落到隐藏或禁用元素上。
@@ -140,22 +174,42 @@ watch(()=>[d.session.index,d.session.queue],async()=>{await nextTick();directory
           <strong>第 {{counter(d.session.index+1)}} 题<span> / 共 {{total}} 题</span></strong>
           <span class="kind-mark">{{kinds[q.question_type]}}</span>
           <span class="muted clip grow">{{q.chapter==='未分章'?bank?.title:q.chapter}}</span>
-          <small class="persist" :class="{'error-text':d.saveState.includes('失败')}">{{d.saveState}}</small>
+          <template v-if="recoverySaved||d.saveState.includes('保存失败')">
+            <small class="persist error-text" role="alert">{{recoverySaved?'未保存，已留本机副本':'保存失败，请勿关闭'}}</small>
+            <button class="plain save-again" :disabled="d.busy" @click="d.run(d.flush)">重试保存</button>
+          </template>
+          <small v-else class="persist">{{d.saveState}}</small>
           <button class="compact" @click="rail=!rail" :aria-label="rail?'收起答题卡':'展开答题卡'" :title="rail?'收起答题卡':'展开答题卡'"><PanelRight/></button>
         </header>
+        <section v-if="d.practiceConflict?.id===q.id" class="answer-conflict" role="alert">
+          <strong>另一处已更新作答。本页输入仍保留，请核对后选择。</strong>
+          <template v-if="d.practiceConflict.saved">
+            <p>已存作答{{d.practiceConflict.saved.editing?'（草稿）':'（已提交）'}}{{d.practiceConflict.saved.peeked?' · 看过参考答案':''}}</p>
+            <p class="preserve">{{answerText(q,d.practiceConflict.saved.draft)||'（空白）'}}</p>
+            <div class="row wrap">
+              <button :disabled="d.busy" @click="d.run(()=>d.resolvePracticeConflict(false))">采用已存作答</button>
+              <button :disabled="d.busy" @click="d.run(()=>d.resolvePracticeConflict(true))">保存本页作答</button>
+            </div>
+          </template>
+          <button v-else :disabled="d.busy" @click="d.run(()=>d.readPracticeConflict(q!.id))">重新核对作答</button>
+        </section>
         <div class="solve" ref="contentRef">
           <div class="prompt-body">
             <h2 class="prompt" ref="headingRef" tabindex="-1">{{reference.title}}</h2>
             <div class="meta" v-if="reference.source||reference.source_label||reference.tags.length">
-              <SourcePreview v-if="reference.source" :source="reference.source" @open="r.editing&&d.run(()=>d.peek())"/>
+              <SourcePreview v-if="reference.source" :source="reference.source" :before-open="beforeSource"/>
               <span>{{reference.source_label}}</span>
               <span v-for="t in reference.tags" :key="t">{{t==='must'?'必须背':t==='key'?'重点背':t}}</span>
+            </div>
+            <div class="ui row wrap inquiry-actions">
+              <button class="link" @click="saveDoubt()"><MessageCircleQuestion/>这里没懂</button>
+              <button class="link" @click="saveDoubt(true)"><Link2/>用题面补充证据</button>
             </div>
             <p v-if="d.latest&&d.latest.question_snapshot.version!==q.version&&!r.editing" class="meta">题目已更新。此处显示提交时的第 {{d.latest.question_snapshot.version}} 版。</p>
             <p class="source-text" v-if="reference.material">{{reference.material}}</p>
             <div class="images" v-if="reference.attachments.length"><AssetPreview v-for="asset in reference.attachments" :key="asset" :path="asset" thumbnail/></div>
           </div>
-          <div class="solutions" :class="{compare:shownReference&&!r.editing}">
+          <div class="solutions" :class="{compare:shownReference&&!r.editing&&!submittedOptions.length,'choice-review':submittedOptions.length}">
             <article class="respond">
               <template v-if="r.editing">
                 <template v-if="q.question_type==='case_analysis'">
@@ -186,15 +240,28 @@ watch(()=>[d.session.index,d.session.queue],async()=>{await nextTick();directory
                   </label>
                 </div>
               </template>
+              <template v-else-if="submittedOptions.length">
+                <div class="choices submitted-options" role="list" aria-label="作答时的选项">
+                  <div v-for="option in submittedOptions" :key="option.id" role="listitem" :class="{picked:option.chosen}">
+                    <b v-if="reference.question_type!=='true_false'">{{option.id}}</b><span>{{option.text}}</span>
+                    <small v-if="option.chosen">已选</small>
+                  </div>
+                </div>
+                <small v-if="r.peeked">作答前查看过参考内容</small>
+              </template>
               <template v-else>
                 <h3>我的回答</h3>
                 <p class="written-result">{{d.latest?answerText(d.latest.question_snapshot,d.latest.answer):answerText(q,r.draft)}}</p>
                 <small v-if="r.peeked">作答前查看过参考内容</small>
               </template>
-              <div class="ui row wrap reference-links">
+              <div class="ui row wrap reference-links" :class="{correct:choiceResult?.correct,incorrect:choiceResult?.correct===false}">
+                <span v-if="choiceResult" class="choice-outcome" role="status">
+                  <CircleCheck v-if="choiceResult.correct"/><AlertCircle v-else/>
+                  {{choiceResult.summary}}<span v-if="choiceResult.mastery">· 建议标记为「{{ratings[choiceResult.mastery as Mastery]}}」</span>
+                </span>
                 <button v-if="!shownReference" ref="referenceExpandButton" class="plain" :disabled="d.busy" @click="toggleReference"><Eye/>查看参考{{q.question_type==='essay'?'范文':'答案'}}</button>
                 <button v-else ref="referenceCollapseButton" class="plain" @click="toggleReference"><EyeOff/>收起参考</button>
-                <button v-if="r.editing&&d.latest" class="plain" @click="showPrevious=!showPrevious">{{showPrevious?'隐藏':'查看'}}上次作答</button>
+                <button v-if="r.editing&&d.latest" class="plain" :disabled="d.busy" @click="togglePrevious">{{showPrevious?'隐藏':'查看'}}上次作答</button>
                 <button v-if="!r.editing" class="plain" @click="d.run(repeat)"><RotateCcw/>再答一次</button>
               </div>
               <p v-if="r.editing&&d.latest&&showPrevious" class="written-result">{{answerText(d.latest.question_snapshot,d.latest.answer)}}</p>
@@ -220,7 +287,7 @@ watch(()=>[d.session.index,d.session.queue],async()=>{await nextTick();directory
           </div>
           <template v-if="!r.editing&&d.latest">
             <div class="ui feedback-lead" v-if="answerMatch!==null"><small>文字重合度 {{answerMatch}}%，只用于辅助对照。</small></div>
-            <article v-if="!r.editing&&d.latest" class="evaluation-card compact-feedback">
+            <article v-if="!choiceResult||choiceResult.points?.length||choiceResult.score!=null||reviewJob" class="evaluation-card compact-feedback">
                 <div class="feedback-line"><strong>{{longForm?'本地写作反馈':subjective(q.question_type)?'本地要点评阅':'客观题判定'}}</strong><span class="feedback-status" :class="{'save-error':reviewJob?.status==='failed'}">{{['queued','running'].includes(reviewJob?.status||'')?'正在评阅，可继续下一题':reviewJob?.status==='failed'?'评阅失败：'+reviewJob.data.message:reviewJob?.status==='paused'?'评阅已暂停，答案已保存':d.latest.evaluation?d.latest.evaluation.summary:'暂未评阅，可对照答案自评'}}</span><button v-if="subjective(q.question_type)" :disabled="d.busy||!d.aiStatus.enabled||!d.aiStatus.ready||['queued','running'].includes(reviewJob?.status||'')" :data-tooltip="!d.aiStatus.enabled?'请先在「设置 → 评阅与语音」中启用 AI 评阅':''" @click="d.run(async()=>{await api('/attempts/'+d.latest!.id+'/evaluate',{});await d.poll()})">{{['queued','running'].includes(reviewJob?.status||'')?'评阅中…':reviewJob?.status==='failed'?'重试评阅':d.latest.evaluation?'重新评阅':'开始评阅'}}</button></div>
                 <div v-if="d.latest.evaluation" class="feedback-conclusion"><span v-if="d.latest.evaluation.mastery" class="mastery-badge" :data-mastery="d.latest.evaluation.mastery">建议：{{ratings[d.latest.evaluation.mastery as Mastery]}}</span><p class="muted small">{{longForm?'提供思路和表达反馈，由你对照原文自评；案例中的选择、判断和计算不由模型判分。':'评阅仅供参考，由你确认本次掌握程度。'}}</p></div>
                 <details v-if="d.latest.evaluation&&(d.latest.evaluation.points?.length||d.latest.evaluation.score!=null)" :key="d.latest.id" class="feedback-details"><summary>查看评阅详情<span v-if="d.latest.evaluation.score!=null"> · 要点覆盖参考 {{d.latest.evaluation.score}}%</span></summary><p v-if="['failed','paused','queued','running'].includes(reviewJob?.status||'')">上次结果：{{d.latest.evaluation.summary}}</p><div v-for="point in d.latest.evaluation.points" :key="point.index" class="evaluation-point"><b>{{point.criterion||(point.index+1)+'. '+({covered:'已覆盖',partial:'部分覆盖',missing:'遗漏',incorrect:'有误',uncertain:'待核对'} as Record<string,string>)[point.status]}}</b><span>{{point.reason||point.comment}}</span><q v-if="point.evidence">{{point.evidence}}</q></div></details>
@@ -282,7 +349,7 @@ watch(()=>[d.session.index,d.session.queue],async()=>{await nextTick();directory
       <div ref="directoryRef" class="grid" v-if="directory.length">
         <button v-for="item in directory" :key="item.q!.id" :aria-label="'第 '+(item.index+1)+' 题'"
           :title="item.q!.title" :class="[color(item.q!.id),{current:item.index===d.session.index&&!d.session.completed}]"
-          @click="d.run(()=>advance(item.index))">{{item.index+1}}</button>
+          @click="d.run(()=>advance(item.index))">{{counter(item.index+1)}}</button>
       </div>
       <small v-else>{{search?'没有匹配的题目':'当前范围暂无题目'}}</small>
       <div v-if="total" class="row wrap legend"><span>已答</span><span>当前</span><span>未答</span></div>
@@ -293,13 +360,19 @@ watch(()=>[d.session.index,d.session.queue],async()=>{await nextTick();directory
 <style scoped>
 .paper-desk{min-width:0;min-height:0;flex:1;display:flex;position:relative;--gutter:clamp(24px,2.55vw,46px);color:var(--ui-ink);background:var(--ui-page)}
 .answer-desk{padding-inline:var(--gutter);position:relative;flex:1;display:flex;flex-direction:column;min-width:0;overflow:hidden}
+.answer-conflict{flex:none;max-height:32%;overflow:auto;padding:12px 16px;background:var(--ui-surface);border-inline-start:3px solid var(--ui-accent);font-size:14px;line-height:1.6;overflow-wrap:anywhere}
+.answer-conflict p{margin:4px 0}
 .question-bar{padding:19px 0;min-height:66px;gap:14px;flex:none;border-bottom:1px solid var(--ui-line)}
+.question-bar .save-again{flex:none;white-space:nowrap;color:var(--ui-accent);padding-inline:9px}
 .question-bar strong{font-weight:600;font-size:15px;white-space:nowrap;font-variant-numeric:tabular-nums}
 .question-bar strong span{font-weight:400;color:var(--ui-muted)}
 .kind-mark{background:var(--ui-surface);padding:3px 7px;color:var(--ui-muted);font-size:12px;white-space:nowrap;border-radius:5px}
 .solve{overflow:auto;min-height:0;flex:1;padding:clamp(21px,3.8vh,42px) var(--gutter) 42px;margin:0 calc(-1 * var(--gutter))}
+.ui .inquiry-actions{gap:15px;margin-top:9px}
+.ui .inquiry-actions button{font-size:13px;padding:3px 0;color:var(--ui-muted)}
+.ui .inquiry-actions button:hover{color:var(--ui-accent)}
 .prompt-body{margin-bottom:clamp(21px,3.55vh,34px)}
-.prompt{margin:0;font-size:clamp(18px,1.36vw,22px);line-height:1.85;letter-spacing:.005em;font-weight:500;color:var(--ui-ink);white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}
+.prompt{margin:0;font-size:clamp(18px,1.36vw,22px);line-height:1.85;letter-spacing:.005em;font-weight:600;color:var(--ui-ink);white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}
 .meta{display:flex;gap:9px;align-items:center;margin-top:10px;color:var(--ui-muted);font-size:13px}
 .source-text{padding:16px 19px;margin-top:16px;background:var(--ui-surface);white-space:pre-wrap;line-height:1.9;font-size:15px;user-select:text}
 .choices{display:flex;flex-direction:column;gap:13px}
@@ -311,6 +384,23 @@ watch(()=>[d.session.index,d.session.queue],async()=>{await nextTick();directory
 .choices label.picked b{color:var(--ui-accent);font-weight:650}
 .choices label:has(input:focus-visible){outline:2px solid color-mix(in srgb,var(--ui-accent) 20%,transparent);outline-offset:2px}
 .choices label span,.written-result,.point span{white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}
+.submitted-options>div{display:flex;gap:13px;align-items:flex-start;background:var(--paper);border:1px solid var(--ui-line);padding:14px 17px;min-height:58px;border-radius:7px;font-size:16px;line-height:1.8}
+.submitted-options b{flex:none;min-width:24px;text-align:center;line-height:22px;margin-top:2px;border:1px solid var(--ui-line);border-radius:50%;font-size:14px}
+.submitted-options span{white-space:pre-wrap;min-width:0;overflow-wrap:anywhere}
+.submitted-options .picked{border-color:var(--brand-ink);box-shadow:inset 0 0 0 1px var(--brand-ink)}
+.submitted-options .picked b{color:var(--ui-on-accent);background:var(--brand-ink);border-color:transparent}
+.submitted-options .picked small{margin-left:auto;white-space:nowrap;border-radius:4px;padding:2px 8px;color:var(--ui-accent);background:var(--chosen);font-size:13px}
+.choice-review .reference-links{margin:20px 0;background:var(--ui-surface);border-radius:7px;padding:9px 14px}
+.choice-review .reference-links.correct{--result:var(--pine);background:color-mix(in srgb,var(--pine) 9%,var(--paper))}
+.choice-review .reference-links.incorrect{--result:var(--copper);background:color-mix(in srgb,var(--copper) 8%,var(--paper))}
+.choice-outcome{display:inline-flex;align-items:center;flex-wrap:wrap;gap:6px;margin-right:auto;color:var(--result);font-weight:600;font-size:14px}
+.choice-outcome span{font-weight:400}
+.inquiry-actions{margin-top:6px;gap:12px}
+.inquiry-actions .link{padding-inline:0;color:var(--ui-muted);font-size:13px}
+.inquiry-actions .link:hover{color:var(--ui-accent)}
+.inquiry-actions svg{width:15px;height:15px}
+.choice-review .key{padding:20px 24px;border:1px solid var(--ui-line);border-radius:7px;background:var(--paper)}
+.choice-review .key .analysis{padding-top:14px}
 .solutions.compare{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:26px}
 .key{padding-top:20px;border-top:1px solid var(--ui-line)}
 .compare .key{padding:0 0 0 26px;border:0;border-left:1px solid var(--ui-line)}
@@ -358,17 +448,18 @@ watch(()=>[d.session.index,d.session.queue],async()=>{await nextTick();directory
 .rail .selection{min-height:60px;padding:5px 0;overflow:auto}
 .rail .more{top:48px;right:0;gap:4px;padding:6px;min-width:150px}
 .rail .more button{justify-content:flex-start}
-.rail .grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:9px;flex:0 1 auto;min-height:40px;overflow:auto;align-content:start}
+.rail .grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px;flex:0 1 auto;min-height:40px;overflow:auto;align-content:start}
 .rail .grid button{padding:8px 3px;min-height:38px;text-align:center;background:var(--ui-page);border:1px solid var(--ui-line);border-radius:5px;font-size:14px;font-variant-numeric:tabular-nums;font-weight:400}
 .rail .grid button.answered{background:var(--nav-bg)}
 .rail .grid button.draft{text-decoration:underline;text-underline-offset:4px}
-.rail .grid button:hover,.rail .grid button.current{border-color:var(--ui-accent);background:var(--chosen);color:var(--ui-accent);font-weight:600}
+.rail .grid button:hover{border-color:var(--ui-accent);background:var(--chosen);color:var(--ui-accent)}
+.rail .grid button.current{border-color:var(--brand-ink);background:var(--brand-ink);color:var(--ui-on-accent);font-weight:600}
 .rail .legend{border-top:1px solid var(--ui-line);padding-top:17px;margin-top:6px;gap:17px}
 .rail .legend span{display:flex;align-items:center;gap:7px;font-size:12px;color:var(--ui-muted)}
 .rail .legend span:before{content:"";width:12px;height:12px;border:1px solid var(--ui-line);border-radius:3px;background:var(--ui-page)}
 .rail .legend span:first-child:before{background:var(--nav-bg)}
-.rail .legend span:nth-child(2):before{background:var(--chosen);border-color:var(--ui-accent)}
-@media(max-width:1120px){.paper-desk{--gutter:22px}.question-bar{padding-block:13px;gap:8px}.persist{display:none}.choices label{padding:13px 14px;min-height:52px}.solutions.compare{display:block}.compare .key{padding:15px 0;border:0}}
+.rail .legend span:nth-child(2):before{background:var(--brand-ink);border-color:var(--brand-ink)}
+@media(max-width:1120px){.paper-desk{--gutter:22px}.question-bar{padding-block:13px;gap:8px}.persist:not(.error-text){display:none}.question-bar:has(.error-text){flex-wrap:wrap}.question-bar .error-text{font-size:13px;white-space:nowrap}.choices label{padding:13px 14px;min-height:52px}.solutions.compare{display:block}.compare .key{padding:15px 0;border:0}}
 @media(max-width:950px){.rail{position:absolute;inset:0 0 0 auto;z-index:5;width:min(355px,100%);background:var(--ui-page);box-shadow:-5px 0 22px #14203d12}.rail .rail-close{display:flex}.rail .link{margin-left:auto}}
 @media(max-height:740px){.question-bar{padding-block:9px;min-height:51px}.bottom-nav{min-height:54px;padding-block:10px}.solve{padding-top:17px}.choices{gap:10px}.choices label{padding:11px 16px;min-height:50px}.prompt-body{margin-bottom:17px}.rail{padding-block:11px}.rail .board-heading{padding-top:10px}}
 </style>

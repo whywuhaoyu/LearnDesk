@@ -29,7 +29,16 @@ const d=computed(()=>props.lesson.diagram)
 .diagram-art>span:nth-last-child(2){background:var(--ui-control);border-color:var(--ui-accent)}
 .diagram-axis{position:relative;height:1px;background:var(--ui-muted)}
 .diagram-axis::after{content:"";position:absolute;right:0;top:-4px;border:4px solid transparent;border-right:0;border-left:7px solid var(--ui-muted)}
-.diagram-art .diagram-axis small{position:absolute;bottom:6px;width:100%;text-align:center;font-size:clamp(10px,1.55cqw,14px)}
+.diagram-art .diagram-axis small{position:absolute;bottom:6px;width:100%;padding-inline:3px;text-align:center;font-size:clamp(10px,1.55cqw,14px);white-space:normal;overflow-wrap:anywhere}
+@container(max-width:400px){
+  .diagram-art{width:91%;grid-template-columns:minmax(0,1fr) 34% minmax(0,1fr) 7%}
+  .diagram-art>span{font-size:12px;padding:5px 3px;white-space:normal}
+  .diagram-time{display:none}
+}
+@container(max-width:260px){
+  .diagram-head{display:none}
+  .diagram-art .diagram-axis small{line-height:1.2}
+}
 .diagram-art>b{color:var(--ui-accent);font-size:6cqw;text-align:right}
 .diagram-steps{position:absolute;inset:auto 10% 23%;display:flex;justify-content:space-around;border-top:1px solid var(--ui-line)}
 .diagram-steps span{position:absolute;top:-4px;color:var(--ui-muted);text-align:center;font-size:clamp(10px,1.6cqw,14px)}

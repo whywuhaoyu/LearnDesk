@@ -1,12 +1,91 @@
 """恢复切换前校验 JSON 业务记录及所有已引用的本地附件。"""
+from datetime import date, datetime
 import json
 from pathlib import PurePosixPath
+import re
+import sqlite3
 from .models import Answer, AiSettings, Evaluation, Question, Session, MASTERY_LEVELS
 
 
 def require(condition, message):
     if not condition:
         raise ValueError('备份业务校验失败：' + message)
+
+
+def _daily_quiz(quiz):
+    require(type(quiz['cursor']) is int and 1 <= quiz['cursor'] <= 3, '每日检验位置无效')
+    drafts = quiz['drafts']
+    require(isinstance(drafts, list) and len(drafts) == 3 and all(isinstance(d, str) and len(d) <= 32 for d in drafts),
+            '每日检验草稿无效')
+    previous, floor = quiz.get('previous', []), quiz.get('seqFloor', 0)
+    require(isinstance(previous, list) and all(type(n) is int and 1 <= n <= 3 for n in previous)
+            and type(floor) is int and floor >= 0, '每日检验恢复标记无效')
+    require(type(quiz.get('localThrough', 0)) is int and quiz.get('localThrough', 0) >= 0, '每日反馈范围无效')
+    require(isinstance(quiz['events'], list), '每日检验过程无效')
+    ids, latest, seq = set(), {}, 0
+    for event in quiz['events']:
+        number, action = event['number'], event['action']
+        require(type(number) is int and 1 <= number <= 3 and action in ('submit', 'hint', 'pass', 'reveal')
+                and type(event['seq']) is int and event['seq'] > seq
+                and re.fullmatch('[0-9a-f]{32}', event['id']) and event['id'] not in ids
+                and datetime.fromisoformat(event['at']).tzinfo and type(event['shared']) is bool
+                and type(event.get('previous', False)) is bool, '每日作答事件无效')
+        last = latest.get(number, {})
+        require(not last.get('correct') and type(event['attempt']) is int
+                and event['attempt'] == last.get('attempt', 0) + (action == 'submit')
+                and type(event['hints']) is int and event['hints'] <= 2
+                and event['hints'] == last.get('hints', 0) + (action == 'hint')
+                and event['revealed'] is (last.get('revealed', False) or action == 'reveal'), '每日求助过程无效')
+        if action == 'submit':
+            require(type(event['correct']) is bool and re.fullmatch(r'[A-H]|-?\d{1,16}(?:\.\d{1,12})?', event['answer']),
+                    '每日作答值无效')
+        else:
+            require(event['correct'] is None and event['answer'] == '', '未提交答案的事件不能含判分')
+        ids.add(event['id'])
+        latest[number], seq = event, event['seq']
+    reviews = quiz.get('reviews', [])
+    require(isinstance(reviews, list), '每日回忆列表无效')
+    for review in reviews:
+        last, due = date.fromisoformat(review['last']), date.fromisoformat(review['due'])
+        require(review['result'] in ('again', 'effort', 'easy') and last < due
+                and last.isoformat() == review['last'] and due.isoformat() == review['due'], '每日回忆日期或结果无效')
+
+
+def daily_record(row):
+    """校验一条本机阅读记录。恢复时只从完好记录继承历史作答标识。"""
+    from .daily import DailyReadingFields
+    channel, day, issue, title, revision, raw, valid = row
+    try:
+        require(re.fullmatch('[0-9a-f]{64}', channel) and date.fromisoformat(day).isoformat() == day
+                and re.fullmatch(r'\d{3,6}', issue) and isinstance(title, str) and title.strip()
+                and type(revision) is int and 0 <= revision < 2**63-1, '每日阅读身份或修订号无效')
+        # 首页还会用 SQLite 的 JSON 函数读取摘要，不能只以 Python 能否解析为准。
+        require(valid and isinstance(raw, str), '每日阅读数据格式无效')
+        state = json.loads(raw)
+        DailyReadingFields.model_validate(state, strict=True)
+        require('opened' not in state or type(state['opened']) is bool, '每日阅读打开状态无效')
+        for field in ('updatedAt', 'readAt'):
+            if field in state and state[field] != '':
+                require(datetime.fromisoformat(state[field]).tzinfo, '每日阅读时间无效')
+        require(isinstance(state['quizzes'], dict), '每日检验记录无效')
+        for version, quiz in state['quizzes'].items():
+            require(re.fullmatch('[0-9a-f]{64}', version), '每日题面版本无效')
+            _daily_quiz(quiz)
+        return state
+    except (KeyError, TypeError, ValueError, OverflowError, RecursionError, sqlite3.DatabaseError):
+        # JSON、模型错误可能包含个人文字。只说明数据类型，不把笔记或答案回显给界面。
+        raise ValueError('备份业务校验失败：每日阅读记录损坏，请核对备份或选择其他完整备份。') from None
+
+
+def validate_daily_readings(db):
+    """旧备份可以没有阅读表，校验过程不需要原文或题解。"""
+    if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='daily_readings' COLLATE NOCASE").fetchone():
+        return
+    try:
+        for row in db.execute('SELECT channel,day,issue,title,revision,data,json_valid(data) FROM daily_readings'):
+            daily_record(row)
+    except sqlite3.DatabaseError:
+        raise ValueError('备份业务校验失败：无法读取每日阅读记录。') from None
 
 
 def validate_database(db, directory):
@@ -93,7 +172,6 @@ def validate_database(db, directory):
             points = value.get(field)
             require(isinstance(points, list) and all(type(p) is int and p >= 0 for p in points) and len(points) == len(set(points)), '漏项记录无效')
         attempts[key] = value
-    from datetime import datetime
     from .exam_models import ExamRound, ExamItem, ExamConfig
     exam_rounds = {}
     for key, bank, created, raw in db.execute('SELECT id,bank_id,created_at,data FROM exam_rounds'):

@@ -2,7 +2,7 @@
 import AppSelect from './AppSelect.vue'
 import {computed,nextTick,onMounted,onUnmounted,ref,watch,type UnwrapNestedRefs} from 'vue'
 import {History,PanelRight,ListTree,Shuffle,ChevronLeft,ChevronRight,Search} from 'lucide-vue-next'
-import {api} from '../api'
+import {api,ApiError} from '../api'
 import type {Desk} from '../desk'
 import {answerText,date,kinds,ratings,needsReview,subjective,type Answer,type Attempt,type Mastery,type ReviewItem,type ReviewRound} from '../types'
 import AssetPreview from './AssetPreview.vue'
@@ -13,16 +13,16 @@ import {speechAnswerLimit,type SpeechContext} from '../speech'
 
 const props=defineProps<{d:UnwrapNestedRefs<Desk>;bankPickerOpen:boolean}>(),{d}=props
 const contentRef=ref<HTMLElement|null>(null),headingRef=ref<HTMLElement|null>(null),directoryRef=ref<HTMLElement|null>(null)
-let ratingSerial:Promise<void>=Promise.resolve()
 const rounds=ref<ReviewRound[]>([]),round=ref<ReviewRound|null>(null),chapters=ref<string[]>([])
 const method=ref<'written'|'oral'>('written'),scope=ref<'all'|'answered'|'weak'>('all'),order=ref<'sequential'|'random'>('sequential')
 const referenceExpandButton=ref<HTMLButtonElement|null>(null),referenceCollapseButton=ref<HTMLButtonElement|null>(null)
 async function toggleReference(){await d.run(reveal);await nextTick();(expanded.value?referenceCollapseButton.value:referenceExpandButton.value)?.focus({preventScroll:true})}
-const expanded=ref(false),priorOpen=ref(false),note=ref(''),search=ref(''),showHistory=ref(false)
+const expanded=ref(false),priorOpen=ref(false),search=ref(''),showHistory=ref(false)
 const showCard=ref(false)
 const settingsOpen=computed(()=>showHistory.value||!round.value)
 const settingsTab=ref<'new'|'history'>('new'),chapterSearch=ref(''),chapterPopover=ref(false)
-const pending=new Map<string,{question_id:string;revision:number;answer:Answer}>()
+const pending=new Map<string,{question_id:string;revision:number;expected_revision:number;answer:Answer;note?:string}>()
+const conflict=ref<{id:string;saved?:ReviewItem;closed?:ReviewRound}>()
 const pendingIds=new Map<string,string>()
 let timer:ReturnType<typeof setTimeout>|undefined,serial=Promise.resolve(),loadToken=0
 const questionMap=computed(()=>new Map(d.questions.map(q=>[q.id,q])))
@@ -75,7 +75,7 @@ const missedPoints=computed(()=>attempt.value?.missed_points||[])
 const evaluationLabels:Record<string,string>={covered:'已覆盖',partial:'部分覆盖',missing:'遗漏',incorrect:'有误',uncertain:'待人工核对'}
 function itemStatus(value:ReviewItem){
   const draft=value.draft
-  const hasDraft=!!(draft.text.trim()||draft.choices.length||Object.values(draft.parts||{}).some(v=>v.trim()))
+  const hasDraft=!!(value.note?.trim()||draft.text.trim()||draft.choices.length||Object.values(draft.parts||{}).some(v=>v.trim()))
   return value.finished_at?ratings[value.mastery!]:(value.attempt_id?'待自评':hasDraft?'有草稿':'未复习')
 }
 async function load(){
@@ -88,19 +88,21 @@ async function load(){
   if(!chapters.value.length)chapters.value=d.session.bank_id===bank&&d.session.chapters.length?[...d.session.chapters]:[...(result.find(r=>r.status==='active')?.chapters||d.chapters)]
   resetView()
 }
-function resetView(){expanded.value=false;priorOpen.value=false;note.value=item.value?.note||''}
+function resetView(){expanded.value=false;priorOpen.value=false}
 watch(()=>round.value?.index,async()=>{await nextTick();directoryRef.value?.querySelector('.current')?.scrollIntoView({block:'nearest'})})
 watch(()=>d.bankId,()=>{round.value=null;chapters.value=[];settingsTab.value='new';chapterSearch.value='';chapterPopover.value=false;showHistory.value=false;showCard.value=false;void d.safe(load)},{immediate:true})
 watch(()=>question.value?.id,resetView)
-watch(()=>item.value?.note,value=>{if(value!==undefined)note.value=value})
 watch(()=>JSON.stringify(d.jobs.map(j=>[j.id,j.status])),()=>{if(!round.value)return;void d.safe(async()=>{
-  const result=await api<ReviewRound[]>('/reviews/'+d.bankId)
+  const bank=d.bankId,token=loadToken
+  const result=await api<ReviewRound[]>('/reviews/'+bank)
+  if(token!==loadToken||bank!==d.bankId)return
   rounds.value=result
   const fresh=result.find(r=>r.id===round.value?.id)
   if(!fresh||!round.value)return
   for(const [qid,value] of Object.entries(fresh.items)){
     const local=round.value.items[qid]
-    round.value.items[qid]=local&&(pending.has(qid)||local.revision>value.revision)?{...value,draft:local.draft,revision:local.revision}:value
+    // 后台任务的刷新不能提前把未保存的输入切换成已提交状态。
+    if(!local||!pending.has(qid)&&conflict.value?.id!==qid&&local.revision<=value.revision)round.value.items[qid]=value
   }
 })})
 async function start(ids?:string[]){
@@ -120,12 +122,16 @@ async function weakAgain(){
 }
 function speechContext(part_id=''):SpeechContext{return {generation:d.generation,mode:'review',round_id:round.value?.id||'',question_id:question.value?.id||'',part_id,answerLimit:()=>speechAnswerLimit(part_id,item.value?.draft.parts)}}
 function voiceEdit(value:string,part=''){if(part)editPart(part,value);else edit({text:value,choices:[],parts:{}})}
-function edit(value:Answer){
+function edit(value:Answer,note?:string){
   if(!round.value||!question.value||!item.value||!canEdit.value||item.value.attempt_id)return
-  const updated={...item.value,draft:value,revision:item.value.revision+1}
-  round.value.items[question.value.id]=updated
-  pending.set(question.value.id,{question_id:question.value.id,revision:updated.revision,answer:value})
-  pendingIds.delete(question.value.id);d.saveState='正在保存…'
+  const id=question.value.id
+  const base=pending.get(id)?.expected_revision??item.value.revision
+  const updated={...item.value,draft:value,note:note??item.value.note,revision:item.value.revision+1}
+  round.value.items[id]=updated
+  pending.set(id,{question_id:id,revision:updated.revision,expected_revision:base,answer:value,note})
+  pendingIds.delete(id)
+  if(conflict.value)return
+  d.saveState='正在保存…'
   if(timer)clearTimeout(timer)
   timer=setTimeout(()=>void d.safe(flush),300)
 }
@@ -136,24 +142,79 @@ function select(id:string){
   edit({text:'',choices,parts:{}})
 }
 function editPart(id:string,value:string){edit({text:'',choices:[],parts:{...item.value?.draft.parts,[id]:value}})}
+async function readConflict(id:string){
+  const roundId=round.value?.id,generation=d.generation
+  conflict.value={id};d.saveState='作答有冲突'
+  const rows=await api<ReviewRound[]>('/reviews/'+d.bankId)
+  if(generation!==d.generation||roundId!==round.value?.id||conflict.value?.id!==id)return
+  const latest=rows.find(row=>row.id===roundId)
+  if(!latest?.items[id])throw new Error('无法定位原复习记录，请先复制保留本页内容。')
+  rounds.value=rows
+  conflict.value.saved=latest.items[id]
+  if(latest.status!=='active')conflict.value.closed=latest
+}
+async function resolveConflict(keep:boolean){
+  const choice=conflict.value,local=item.value
+  if(!choice?.saved||!local||!round.value||question.value?.id!==choice.id)return
+  const {id,saved,closed}=choice
+  if(keep&&(closed||saved.attempt_id))return
+  if(closed){
+    if(!await d.ask('结束旧轮次编辑','旧轮次只能查阅。请先复制需要的文字，放弃后将显示原来保存的内容。','放弃本页输入',true))return
+  }else if(!await d.ask(keep?'保留本页内容':'采用已存内容',keep?'用本页输入更新刚刚核对的复习草稿。':'本页尚未保存的输入将由已存内容替换。',keep?'保存本页内容':'采用已存内容',true))return
+  if(conflict.value!==choice||question.value?.id!==id)return
+  await serial.catch(()=>{})
+  pending.delete(id);pendingIds.delete(id);conflict.value=undefined
+  serial=Promise.resolve()
+  if(closed){
+    round.value={...closed,index:closed.queue.indexOf(id)}
+    d.saveState='历史轮次'
+    resetView()
+    return
+  }
+  round.value.items[id]=saved
+  if(keep){
+    edit(local.draft,round.value.method==='oral'?local.note:undefined)
+    await flush()
+  }else{
+    d.saveState='已保存'
+    if(saved.attempt_id)await d.refreshProgress()
+  }
+}
 async function flush(){
   if(timer)clearTimeout(timer)
-  const work=[...pending.values()].map(p=>({...p,answer:JSON.parse(JSON.stringify(p.answer)) as Answer}))
-  if(!work.length){await serial;return}
-  const roundId=round.value?.id
+  const ids=[...pending.keys()]
+  const roundId=round.value?.id,generation=d.generation
+  if(conflict.value)throw new Error('请先核对本页和已存的复习内容。')
+  if(!ids.length){await serial;return}
   if(!roundId)throw new Error('复习轮次已切换，草稿暂存于当前窗口，请返回原轮次保存')
   const task=serial.catch(()=>{}).then(async()=>{
-    for(const payload of work){
+    for(const id of ids){
+      const payload=pending.get(id)
+      if(!payload)continue
+      if(conflict.value||round.value?.id!==roundId||generation!==d.generation)throw new Error('请先核对当前复习轮次和作答。')
       try{
-        await api('/reviews/'+roundId+'/draft',{generation:d.generation,...payload})
-        if(pending.get(payload.question_id)?.revision===payload.revision)pending.delete(payload.question_id)
+        const saved=await api<ReviewItem>('/reviews/'+roundId+'/draft',{generation,...payload})
+        const latest=pending.get(id)
+        if(latest===payload)pending.delete(id)
+        else if(latest)latest.expected_revision=saved.revision
         d.saveState=pending.size?'正在保存…':'已保存'
-      }catch(error){d.saveState='保存失败：请勿退出';throw error}
+      }catch(error){
+        if(error instanceof ApiError&&error.status===409)await readConflict(id)
+        else d.saveState='保存失败：请勿退出'
+        throw error
+      }
     }
   })
   serial=task;await task
 }
-async function flushReview(){await d.speech.stop();await flush();await saveOralNote()}
+async function verifiedWrite<T>(route:string,qid:string,body:object){
+  try{return await api<T>(route,body)}
+  catch(error){
+    if(error instanceof ApiError&&error.status===409)await readConflict(qid)
+    throw error
+  }
+}
+async function flushReview(){await d.speech.stop();await flush()}
 d.reviewFlush=flushReview
 onUnmounted(()=>{if(timer)clearTimeout(timer);d.reviewFlush=async()=>{};window.removeEventListener('pointerdown',onPointerDown);window.removeEventListener('keydown',onEscape)})
 async function navigate(index:number){
@@ -208,8 +269,8 @@ async function submit(){
   await flush()
   const qid=question.value.id
   let id=pendingIds.get(qid);if(!id){id=crypto.randomUUID();pendingIds.set(qid,id)}
-  const result=await api<Attempt>('/reviews/'+round.value.id+'/submit',{generation:d.generation,question_id:qid,
-    revision:item.value.revision,answer:item.value.draft,submission_id:id})
+  const result=await verifiedWrite<Attempt>('/reviews/'+round.value.id+'/submit',qid,{generation:d.generation,question_id:qid,
+    revision:item.value.revision,expected_revision:item.value.revision,answer:item.value.draft,submission_id:id})
   pendingIds.delete(qid);await d.refreshProgress();await load();expanded.value=true
   if(result.review_notice)d.notify(result.review_notice)
   await d.poll()
@@ -237,14 +298,13 @@ async function repeatThis(){
 }
 async function rate(value:Mastery){
   if(!round.value||!question.value)return
-  const roundId=round.value.id,questionId=question.value.id,generation=d.generation,savedNote=note.value
-  // 笔记失焦与显式自评共用保存串行队列，防止旧笔记的等级晚到覆盖新选择。
-  const task=ratingSerial.catch(()=>{}).then(async()=>{
-    const updated=await api<ReviewItem>('/reviews/'+roundId+'/rating',{generation,question_id:questionId,mastery:value,note:savedNote})
-    if(round.value?.id===roundId&&d.generation===generation)round.value.items[questionId]=updated
-    try{await d.refreshProgress()}catch(error){throw new Error('自评已保存，刷新未完成。'+(error instanceof Error?error.message:''))}
-  })
-  ratingSerial=task;await task
+  const roundId=round.value.id,questionId=question.value.id,generation=d.generation
+  await flush()
+  if(!item.value||round.value?.id!==roundId||question.value?.id!==questionId||generation!==d.generation)return
+  const updated=await verifiedWrite<ReviewItem>('/reviews/'+roundId+'/rating',questionId,
+    {generation,question_id:questionId,mastery:value,note:item.value.note||'',expected_revision:item.value.revision})
+  if(round.value?.id===roundId&&d.generation===generation)round.value.items[questionId]=updated
+  try{await d.refreshProgress()}catch(error){throw new Error('自评已保存，刷新未完成。'+(error instanceof Error?error.message:''))}
 }
 async function assess(value:Mastery){
   if(!round.value||!question.value||!canEdit.value)return
@@ -261,7 +321,6 @@ async function assess(value:Mastery){
   headingRef.value?.focus({preventScroll:true})
   directoryRef.value?.querySelector('.current')?.scrollIntoView({block:'nearest'})
 }
-async function saveOralNote(){if(round.value?.method==='oral'&&item.value?.mastery&&canEdit.value&&note.value!==item.value.note)await rate(item.value.mastery)}
 async function viewRound(value:ReviewRound){await flushReview();round.value=value;showHistory.value=false;chapterPopover.value=false;resetView()}
 </script>
 <template>
@@ -316,17 +375,27 @@ async function viewRound(value:ReviewRound){await flushReview();round.value=valu
       <div ref="contentRef" class="review-content"><div class="review-sheet">
         <div v-if="round.index>=round.queue.length" class="empty-state"><h2 ref="headingRef" tabindex="-1">本轮已到末尾</h2><p>已完成 {{stats.done}} / {{stats.total}} 题，{{stats.pending}} 题待自评，{{stats.weak}} 题需要继续巩固。</p><div class="actions"><button class="primary" :disabled="!stats.weak||d.busy" @click="d.run(weakAgain)">只复习本轮待巩固题</button><button @click="d.run(()=>navigate(0))">回看本轮</button></div></div>
         <template v-else-if="question&&item"><div class="review-question"><div class="eyebrow">{{question.chapter}} · {{kinds[question.question_type]}} <span v-if="item.finished_at">{{ratings[item.mastery!]}}</span></div><h2 ref="headingRef" tabindex="-1" class="preserve">{{snapshot?.title}}</h2><p v-if="question.material" class="reading-material preserve">{{snapshot?.material}}</p><div v-if="question.question_type==='case_analysis'" class="case-questions"><article v-for="(part,i) in snapshot?.parts" :key="part.id"><h3>问题 {{i+1}}</h3><p class="preserve">{{part.title}}</p></article></div><SourcePreview v-if="snapshot?.source" :source="snapshot.source" :before-open="sourceOpen"/><div v-if="snapshot?.attachments.length" class="images"><AssetPreview v-for="path in snapshot.attachments" :key="path" :path="path" thumbnail/></div></div>
+          <section v-if="conflict?.id===question.id" class="review-prior-hint" role="alert">
+            <b v-if="conflict.closed">这一轮复习已结束或已另开新轮。本页输入还在，请先复制需要的文字。</b>
+            <b v-else>这道题还有一份已存内容。本页输入已保留，请核对后选择。</b>
+            <template v-if="conflict.saved">
+              <p class="preserve">已存内容　{{(round.method==='oral'?conflict.saved.note:answerText(question,conflict.saved.draft))||'（空白）'}}</p>
+              <div class="actions"><button :disabled="d.busy" @click="d.run(()=>resolveConflict(false))">{{conflict.closed?'放弃本页输入，查看历史':'采用已存内容'}}</button>
+              <button v-if="!conflict.closed&&!conflict.saved.attempt_id" :disabled="d.busy" @click="d.run(()=>resolveConflict(true))">保存本页内容</button></div>
+            </template>
+            <button v-else class="link" @click="d.run(()=>readConflict(question!.id))">重新核对</button>
+          </section>
           <p v-if="round.method==='written'&&!item.attempt_id&&prior?.missed_points.length" class="review-prior-hint">这题上次有漏项，先独立作答，提交后再看具体要点。</p>
           <div class="review-answer-layout" :class="{'compare-ready':round.method==='written'&&attempt&&expanded&&!longForm}">
           <div v-if="round.method==='written'" class="review-answer" :class="{submitted:!!attempt}"><div class="panel-heading">{{item.attempt_id?'本轮书面作答':'独立书面盲答'}}<span>{{item.attempt_id?'已提交':d.saveState}}</span></div>
-            <template v-if="!item.attempt_id&&canEdit"><div v-if="question.question_type==='case_analysis'" class="case-inputs"><label v-for="(part,i) in question.parts" :key="part.id">问题 {{i+1}}<SpeechInput :d="d" :context="speechContext(part.id)" :value="item.draft.parts?.[part.id]||''" @text="value=>voiceEdit(value,part.id)"/><textarea :readonly="d.speech.matches(speechContext(part.id))" :value="item.draft.parts?.[part.id]||''" @input="editPart(part.id,($event.target as HTMLTextAreaElement).value)"/></label></div>
-              <div v-else-if="subjective(question.question_type)" class="voice-answer-field"><SpeechInput :d="d" :context="speechContext()" :value="item.draft.text" @text="voiceEdit"/><textarea :readonly="d.speech.matches(speechContext())" class="answer-input" :class="{'essay-input':question.question_type==='essay'}" aria-label="本轮书面答案" :value="item.draft.text" @input="edit({text:($event.target as HTMLTextAreaElement).value,choices:[],parts:{}})" placeholder="先独立回忆。输入的内容会自动保存。"/></div>
-              <div v-else class="choice-list"><label v-for="option in question.question_type==='true_false'?[{id:'true',text:'正确'},{id:'false',text:'错误'}]:question.options" :key="option.id" :class="{chosen:item.draft.choices.includes(option.id)}"><input :type="question.question_type==='multiple_choice'?'checkbox':'radio'" name="review-choice" :checked="item.draft.choices.includes(option.id)" @change="select(option.id)"/><b v-if="question.question_type!=='true_false'">{{option.id}}.</b> {{option.text}}</label></div>
+            <template v-if="!item.attempt_id&&canEdit"><div v-if="question.question_type==='case_analysis'" class="case-inputs"><label v-for="(part,i) in question.parts" :key="part.id">问题 {{i+1}}<SpeechInput :d="d" :context="speechContext(part.id)" :value="item.draft.parts?.[part.id]||''" @text="value=>voiceEdit(value,part.id)"/><textarea :readonly="d.busy||d.speech.matches(speechContext(part.id))" :value="item.draft.parts?.[part.id]||''" @input="editPart(part.id,($event.target as HTMLTextAreaElement).value)"/></label></div>
+              <div v-else-if="subjective(question.question_type)" class="voice-answer-field"><SpeechInput :d="d" :context="speechContext()" :value="item.draft.text" @text="voiceEdit"/><textarea :readonly="d.busy||d.speech.matches(speechContext())" class="answer-input" :class="{'essay-input':question.question_type==='essay'}" aria-label="本轮书面答案" :value="item.draft.text" @input="edit({text:($event.target as HTMLTextAreaElement).value,choices:[],parts:{}})" placeholder="先独立回忆。输入的内容会自动保存。"/></div>
+              <div v-else class="choice-list"><label v-for="option in question.question_type==='true_false'?[{id:'true',text:'正确'},{id:'false',text:'错误'}]:question.options" :key="option.id" :class="{chosen:item.draft.choices.includes(option.id)}"><input :type="question.question_type==='multiple_choice'?'checkbox':'radio'" name="review-choice" :disabled="d.busy" :checked="item.draft.choices.includes(option.id)" @change="select(option.id)"/><b v-if="question.question_type!=='true_false'">{{option.id}}.</b> {{option.text}}</label></div>
               <p v-if="item.peeked" class="muted small">本次作答前看过参考答案</p></template>
             <p v-else-if="attempt" class="preserve review-written-answer">{{answerText(attempt.question_snapshot,attempt.answer)}}</p><p v-else class="muted">本题尚未提交书面答案。</p>
             <div v-if="match!==null" class="match-line"><b>文字覆盖参考 {{match}}%</b><span class="muted small">仅比较用字，不判断语义正确性，掌握程度由你自评。</span></div>
           </div>
-          <div v-else class="review-oral"><p>先口述答案，或在心里说明理由和适用场景。核对答案后自评。</p><label>理解笔记（选填）<textarea v-model="note" :disabled="!canEdit" @blur="!d.busy&&void d.safe(saveOralNote)" placeholder="例如：为什么这样答？实际工作中何时会用到？" rows="3"/></label></div>
+          <div v-else class="review-oral"><p>先口述答案，或在心里说明理由和适用场景。笔记会自动保存，核对答案后再自评。</p><label>理解笔记（选填）<textarea :value="item.note" :disabled="!canEdit||d.busy" maxlength="2000" @input="edit(item!.draft,($event.target as HTMLTextAreaElement).value)" placeholder="例如：为什么这样答？实际工作中何时会用到？" rows="3"/></label></div>
           <button v-if="!expanded" ref="referenceExpandButton" class="reference-toggle" aria-expanded="false" @click="toggleReference">{{question.question_type==='essay'?'参考范文':'参考答案与解析'}}</button>
           <div v-if="expanded" class="review-reference"><div class="panel-heading"><span>参考答案与解析</span><button ref="referenceCollapseButton" aria-expanded="true" @click="toggleReference">收起答案与解析</button></div><p v-if="attempt&&snapshot?.question_type==='short_answer'" class="muted small">勾选本次漏掉或记错的要点</p><template v-if="snapshot?.question_type==='case_analysis'"><article v-for="(part,i) in snapshot.parts" :key="part.id"><h3>问题 {{i+1}}</h3><p class="preserve">{{part.reference}}</p><p v-if="part.explanation" class="preserve muted">{{part.explanation}}</p></article></template><div v-else-if="snapshot?.question_type==='short_answer'" class="reference-points"><label v-for="line in referenceLines" :key="line.index" :class="{missed:missedPoints.includes(line.index)}"><input v-if="attempt&&!line.text.trim().startsWith('【')" type="checkbox" :checked="missedPoints.includes(line.index)" :disabled="d.busy||!canEdit" @change="d.run(()=>missed(line.index))"/><span>{{line.text}}</span><small v-if="attempt?.previous_missed_points.includes(line.index)" class="previous-missed">上次漏项</small></label></div><p v-else class="preserve">{{referenceText}}</p><p v-if="attempt&&missedPoints.length&&snapshot?.question_type==='short_answer'" class="muted small review-missed-hint">已保存 {{missedPoints.length}} 项本次漏项。若要加入待巩固题复习，请将本轮自评标为“不会”“不熟”或“基本掌握”。</p><p v-if="snapshot?.explanation" class="preserve muted">解析：{{snapshot.explanation}}</p></div>
           </div>

@@ -19,6 +19,16 @@ def title(value):
     return value
 
 
+def insert_material(db, key, stamp, kind, name, category_id=None, document_id=None,
+                    external=None, fmt='markdown', body=''):
+    """复用调用方事务，让对照笔记与对应的个人问题证据一起保存或回滚。"""
+    db.execute('''INSERT INTO materials(id,kind,title,category_id,document_id,external_path,format,removed,
+                  created_at,updated_at) VALUES(?,?,?,?,?,?,?,0,?,?)''',
+               (key, kind, name, category_id, document_id, external, fmt, stamp, stamp))
+    if kind == 'note':
+        db.execute('INSERT INTO material_notes(material_id,body,revision,format) VALUES(?,?,0,?)', (key, body, fmt))
+
+
 class Materials:
     def __init__(self, store, batches):
         self.store, self.batches = store, batches
@@ -250,10 +260,7 @@ class Materials:
                         {'index': index, 'kind': 'line', 'text': line, 'rows': [], 'images': [], 'warning': ''}
                         for index, line in enumerate(body.splitlines(), 1)]}
                     atomic_json(file.parent / 'preview.json', documents.validate_preview(preview))
-            db.execute('INSERT INTO materials(id,kind,title,category_id,document_id,external_path,format,removed,created_at,updated_at) VALUES(?,?,?,?,?,?,?,0,?,?)',
-                       (key, request.kind, name, request.category_id, document_id, external, fmt, stamp, stamp))
-            if request.kind == 'note':
-                db.execute('INSERT INTO material_notes(material_id,body,revision,format) VALUES(?,?,0,?)', (key, body, fmt))
+            insert_material(db, key, stamp, request.kind, name, request.category_id, document_id, external, fmt, body)
             return self.detail(key, db)
 
     def update(self, material_id, request):
@@ -313,14 +320,42 @@ class Materials:
             row = db.execute('SELECT position,duration,updated_at FROM video_progress WHERE material_id=?', (material_id,)).fetchone()
             return dict(row) if row else {'position': 0, 'duration': 0, 'updated_at': ''}
 
-    def media(self, material_id):
-        item = self.detail(material_id)
+    @staticmethod
+    def _video_media(item):
         if item['kind'] != 'video':
             raise ValueError('这份资料不是视频')
         file = Path(item['external_path'])
-        if not file.is_file():
+        if not file.is_file() or file.suffix.lower() not in VIDEO_FORMATS:
             raise HTTPException(404, '视频原文件已失联，请重新定位')
         return file, mimetypes.guess_type(str(file))[0] or 'application/octet-stream'
+
+    def media(self, material_id):
+        return self._video_media(self.detail(material_id))
+
+    def course_media(self, db, resource, *, verify_pdf=False):
+        """按资料馆登记读取原件。视频不复制，大文件分段加载时只复核文件身份。"""
+        item = db.execute('SELECT * FROM materials WHERE id=?', (resource.ref,)).fetchone()
+        if not item or item['removed']:
+            raise ValueError('资料已移除或不存在，请先在资料馆恢复。')
+        if resource.kind == 'video' and item['kind'] == 'video':
+            file, mime = self._video_media(item)
+        elif resource.kind == 'pdf' and item['kind'] == 'document' and item['format'] == 'pdf':
+            document, file = self.managed_document(db, item['document_id'])
+            if file.suffix.lower() != '.pdf':
+                raise ValueError('登记的讲义不是 PDF，请重新关联。')
+            mime = 'application/pdf'
+        else:
+            raise ValueError('资料类型与课程不符，请重新关联。')
+        stat = file.stat()
+        stamp = hashlib.sha256(f'{stat.st_dev}:{stat.st_ino}:{stat.st_size}:{stat.st_mtime_ns}'.encode()).hexdigest()
+        version = stamp if resource.kind == 'video' else document['sha256']
+        if resource.ref_version and resource.ref_version != version:
+            raise ValueError('资料原件已更换，请核对后在课程编排中重新关联。')
+        if resource.kind == 'pdf' and verify_pdf:
+            from .backup import sha256_file
+            if sha256_file(file) != version:
+                raise ValueError('讲义与登记内容不符，请恢复原件或重新关联。')
+        return file, mime, version, stamp
 
     def question_import(self, material_id, request):
         # 与正文写入使用同一 Store 锁；冻结的是数据库中确定的修订。

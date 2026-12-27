@@ -4,10 +4,11 @@ import {Archive,FolderOpen,HardDrive,Import,RefreshCw,Upload,X} from 'lucide-vue
 import {api,native,pickFile} from '../api'
 
 const props=defineProps<{generation:string;root:string;flush:()=>Promise<void>}>()
-const emit=defineEmits<{restored:[]}>()
+const emit=defineEmits<{restored:[message:string,generation:string]}>()
 type FileItem={name:string;bytes:number;path:string;created_at?:string;label?:string;preservation?:{restorable:false}}
 type Preview={fingerprint:string;created_at:string;files:number;bytes:number;summary?:string;existing?:boolean}
 const saved=ref<FileItem[]>([]),busy=ref(false),message=ref(''),error=ref(''),path=ref(''),preview=ref<Preview>()
+defineExpose({busy})
 const mode=ref<'restore'|'migration'>('restore')
 const active=computed(()=>mode.value==='restore'?'恢复备份':'导入分拣包')
 const desktop=!!window.__TAURI__
@@ -44,8 +45,7 @@ async function commit(){
   const result=await api('/'+kind+'/commit',{fingerprint,generation:props.generation,path:path.value})
   preview.value=undefined
   message.value=result.message||'操作已完成'
-  emit('restored')
-  if(kind==='restore')await refresh()
+  emit('restored',message.value,result.generation||props.generation)
 }
 onMounted(()=>work(refresh))
 </script>

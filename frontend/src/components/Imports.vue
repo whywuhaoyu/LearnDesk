@@ -151,7 +151,7 @@ onBeforeUnmount(()=>{remember();disposed=true;++listSequence;++detailSequence;cl
         <div class="import-queue-scroll"><table><thead><tr><th>文件</th><th>状态</th><th class="import-queue-action">操作</th></tr></thead><tbody>
           <tr v-for="item in fileRows" :key="item.path" :class="{'is-unsupported':!item.supported}"><td><div class="import-queue-name"><span class="import-format">{{item.suffix.toUpperCase()||'文件'}}</span><strong>{{item.name}}</strong></div><small>{{item.path}}</small></td><td><span class="import-file-state">{{creationUncertain?'结果未确认':item.issue||'等待开始'}}</span></td><td><button type="button" class="icon" :aria-label="'移出 '+item.name" :title="'移出 '+item.name" :disabled="busy||creationUncertain" @click="files=files.filter(path=>path!==item.path)"><Trash2/></button></td></tr>
         </tbody></table></div>
-        <p class="import-queue-note"><Info/>{{unsupported.length?'有 '+unsupported.length+' 份格式不支持，请先移出清单。':'支持 PDF、DOCX、XLSX、CSV、TXT、Markdown，以及 LearnDesk 标准题库 JSON / ZIP。'}}</p>
+        <p class="import-queue-note"><Info/>{{unsupported.length?'有 '+unsupported.length+' 份格式不支持，请先移出清单。':'支持 PDF、DOCX、XLSX、CSV、TXT、Markdown，以及知习标准题库 JSON / ZIP。'}}</p>
       </section>
       <aside class="import-target-panel import-panel">
         <div class="import-target-heading"><h2>本批目标题库</h2><p>本批所有文件进入同一个题库。</p></div>
@@ -215,7 +215,7 @@ onBeforeUnmount(()=>{remember();disposed=true;++listSequence;++detailSequence;cl
       </section></div></template>
     </div>
   </div>
-  <div v-else-if="!files.length" class="import-welcome import-panel"><FileInput :size="36"/><h2>把资料整理成可练习的题库</h2><p>一次添加最多 50 份资料。解析、校对和入库分开进行，每一步都保留原件。</p><div class="import-steps"><span><b>1</b>选择资料与题库</span><span><b>2</b>确认映射、校对答案</span><span><b>3</b>预检、备份并入库</span></div><button class="primary" :disabled="busy" @click="run(addFiles)">选择文件并导入题目</button><small>DOC / XLS 请先另存为 DOCX / XLSX；ZIP 仅支持 LearnDesk 标准题库包。</small></div>
+  <div v-else-if="!files.length" class="import-welcome import-panel"><FileInput :size="36"/><h2>把资料整理成可练习的题库</h2><p>一次添加最多 50 份资料。解析、校对和入库分开进行，每一步都保留原件。</p><div class="import-steps"><span><b>1</b>选择资料与题库</span><span><b>2</b>确认映射、校对答案</span><span><b>3</b>预检、备份并入库</span></div><button class="primary" :disabled="busy" @click="run(addFiles)">选择文件并导入题目</button><small>DOC / XLS 请先另存为 DOCX / XLSX；ZIP 仅支持知习标准题库包。</small></div>
   <footer v-if="batch&&!files.length" class="batch-footer"><span>已选 <b>{{selected.length}}</b> 题<small>跨分页与文件保留</small></span><button :disabled="!selected.length" @click="selected=[];preflight=null">清空选择</button><span class="spacer"/><button class="primary" :disabled="busy||!selected.length" @click="run(inspect)">入库预检</button></footer>
   <Teleport to="body"><dialog ref="preflightDialog" class="import-preflight" aria-labelledby="import-preflight-title" @cancel.prevent="!busy&&(preflight=null)" @close="preflight=null">
     <template v-if="preflight"><header><div><h2 id="import-preflight-title">入库预检</h2><p>{{batch?batchTitle(batch):''}} · {{batchPath}}</p></div><button class="icon" aria-label="关闭入库预检" :disabled="busy" @click="preflight=null"><X/></button></header>

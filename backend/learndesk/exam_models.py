@@ -28,7 +28,16 @@ class ExamConfig(Contract):
 
 
 class ExamAction(Contract):
-    generation: str
+    generation: str = Field(min_length=1)
+
+
+class ActiveExam(Contract):
+    id: str
+    bank_id: str
+
+
+class ExamStatus(ExamAction):
+    exam: ActiveExam | None
 
 
 class ExamCreate(ExamAction):
@@ -43,6 +52,8 @@ class ExamRepeat(ExamAction):
 class ExamDraft(ExamAction):
     question_id: str
     revision: int = Field(ge=1)
+    expected_revision: int | None = Field(default=None, ge=0)
+    timing_only: bool = False
     answer: Answer
     flagged: bool = False
     active_ms: int = Field(default=0, ge=0)

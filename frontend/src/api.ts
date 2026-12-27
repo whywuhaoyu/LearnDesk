@@ -22,7 +22,16 @@ declare global {interface Window {
 /** 保留请求结果边界，资料归档据此区分业务拒绝与结果未确认。 */
 export class ApiError extends Error {
   constructor(message:string,public status:number|null,public responseComplete:boolean){super(message);this.name='ApiError'}
+  get dataChanged(){return this.status===400&&this.message.startsWith('数据已恢复或重新载入')}
 }
+/** 把本机服务明确拒绝与未收到完整回执分开，供编辑器判断是否需要核对原记录。
+ * @param path 本机服务的接口路径
+ * @param body 写入数据，省略时只读
+ * @param signal 取消当前请求的信号
+ * @return 服务确认的结果
+ * @author why
+ * @date 2026/12/26
+ */
 export async function api<T=any>(path:string, body?:unknown,signal?:AbortSignal):Promise<T>{
   let response:Response
   try{response=await fetch('/api'+path,body===undefined?{signal}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal})}
@@ -34,7 +43,7 @@ export async function api<T=any>(path:string, body?:unknown,signal?:AbortSignal)
   return data
 }
 export const native=async<T>(command:string,args?:Record<string,unknown>):Promise<T>=>{
-  if(!window.__TAURI__)throw new Error('此操作需要在 LearnDesk 桌面窗口中进行')
+  if(!window.__TAURI__)throw new Error('请在知习的桌面窗口中操作')
   return window.__TAURI__.core.invoke<T>(command,args)
 }
 export async function pickFile(kind:string){return native<string|null>('pick_file',{kind})}

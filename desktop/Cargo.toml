@@ -1,7 +1,7 @@
 [package]
 name = "learndesk"
-version = "0.1.0"
-description = "LearnDesk"
+version = "0.2.0"
+description = "知习"
 edition = "2021"
 build = "build.rs"
 

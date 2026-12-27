@@ -5,6 +5,7 @@ import logging
 import os
 from pathlib import Path
 import socket
+import sys
 import threading
 import time
 import tempfile
@@ -58,4 +59,7 @@ def main():
 
 
 if __name__ == '__main__':
+    if sys.argv[1:2] == ['daily']:
+        from learndesk.daily_task import main as daily_main
+        raise SystemExit(daily_main(sys.argv[2:]))
     main()

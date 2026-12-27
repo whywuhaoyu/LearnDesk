@@ -3,7 +3,7 @@
  */
 import {reactive} from 'vue'
 import MarkdownIt from 'markdown-it'
-import {api,native} from './api'
+import {api,ApiError,native} from './api'
 import type {MaterialNote,NoteFormat,VideoProgress} from './material_types'
 
 const markdown=new MarkdownIt({html:false,linkify:false,typographer:false})
@@ -22,22 +22,35 @@ export async function openMaterialLink(event:MouseEvent){
 }
 
 export function createMaterialsSaver(){
-  const note=reactive({id:'',generation:'',body:'',savedBody:'',revision:0,format:'markdown' as NoteFormat,status:'saved',error:''})
+  const note=reactive({id:'',generation:'',body:'',savedBody:'',revision:0,format:'markdown' as NoteFormat,status:'saved',error:'',conflict:false,stale:false})
   const video=reactive({id:'',generation:'',position:0,duration:0,savedPosition:0,savedDuration:0,ready:false,status:'saved',error:''})
   let noteTimer:ReturnType<typeof setTimeout>|undefined,videoTimer:ReturnType<typeof setTimeout>|undefined
   let notePending:Promise<void>|null=null,videoPending:Promise<void>|null=null
   const message=(e:unknown)=>e instanceof Error?e.message:String(e)
-  const noteDirty=()=>!!note.id&&note.body!==note.savedBody
+  let unconfirmed:string|undefined
+  const noteDirty=()=>!!note.id&&(unconfirmed!==undefined||note.body!==note.savedBody)
   const videoDirty=()=>!!video.id&&video.ready&&(video.position!==video.savedPosition||video.duration!==video.savedDuration)
   function cancelTimers(){clearTimeout(noteTimer);clearTimeout(videoTimer);noteTimer=undefined;videoTimer=undefined}
+  /** 切换笔记或确认载入本机版本后，以实际正文作为下一轮编辑的比较基准。
+   * @param id 当前资料编号
+   * @param generation 数据库代次
+   * @param value 本机已保存的正文和修订号
+   * @return 更新当前编辑状态，无返回值
+   * @author why
+   * @date 2026/12/26
+   */
   function loadNote(id:string,generation:string,value:MaterialNote){
-    Object.assign(note,{id,generation,...value,savedBody:value.body,status:'saved',error:''})
+    unconfirmed=undefined
+    Object.assign(note,{id,generation,...value,savedBody:value.body,status:'saved',error:'',conflict:false,stale:false})
   }
   function loadVideo(id:string,generation:string,value:VideoProgress){
     Object.assign(video,{id,generation,...value,savedPosition:value.position,savedDuration:value.duration,ready:false,status:'saved',error:''})
   }
   function editNote(body:string){
-    note.body=body;note.status=noteDirty()?'pending':'saved';clearTimeout(noteTimer)
+    note.body=body;clearTimeout(noteTimer)
+    if(note.conflict)return
+    note.status=noteDirty()?'pending':'saved'
+    if(!noteDirty())note.error=''
     if(noteDirty())noteTimer=setTimeout(()=>{noteTimer=undefined;void saveNote().catch(()=>{})},1000)
   }
   function sampleVideo(element:HTMLVideoElement|null){
@@ -53,14 +66,43 @@ export function createMaterialsSaver(){
   function saveNote():Promise<void>{
     clearTimeout(noteTimer);noteTimer=undefined
     if(notePending)return notePending
+    if(note.conflict)return Promise.reject(Error(note.error))
     if(!noteDirty()){note.status='saved';return Promise.resolve()}
     notePending=(async()=>{
       while(noteDirty()){
-        const {id,generation,body,revision}=note;note.status='saving';note.error=''
+        const {id,generation,revision}=note,url=`/materials/${encodeURIComponent(id)}/note`
+        note.status='saving';note.error=''
         try{
-          const result=await api<MaterialNote>(`/materials/${encodeURIComponent(id)}/note`,{generation,body,expected_revision:revision})
+          if(unconfirmed!==undefined){
+            // 上次请求可能已经写入。先核对代次、修订和正文，再保存等待期间的编辑。
+            const boot=await api<{generation:string}>('/bootstrap')
+            if(generation!==boot.generation){
+              note.stale=note.conflict=true
+              throw Error('本地库已经切换，请先复制当前文字。')
+            }
+            const saved=await api<MaterialNote>(url)
+            if(saved.revision===revision+1&&saved.body===unconfirmed){
+              note.revision=saved.revision;note.savedBody=saved.body
+            }else if(saved.revision!==revision||saved.body!==note.savedBody){
+              note.conflict=true
+              throw Error('本机已有其他版本，请先保留当前文字。')
+            }
+            unconfirmed=undefined
+            note.status=noteDirty()?'pending':'saved'
+            continue
+          }
+          const body=note.body
+          unconfirmed=body
+          const result=await api<MaterialNote>(url,{generation,body,expected_revision:revision})
+          unconfirmed=undefined
           if(note.id===id&&note.generation===generation){note.revision=result.revision;note.savedBody=body;note.status=noteDirty()?'pending':'saved'}
-        }catch(e){note.status='error';note.error=message(e);throw e}
+        }catch(e){
+          if(e instanceof ApiError){
+            if(e.dataChanged)note.stale=true
+            if(e.status===409||note.stale)note.conflict=true
+          }
+          note.status='error';note.error=message(e);throw e
+        }
       }
     })().finally(()=>{notePending=null})
     return notePending

@@ -1,6 +1,6 @@
 /** 书籍空间的目录、排序和筛选，保持原书记录只读。 */
 import {computed,ref,watch,type Ref} from 'vue'
-import {syncPreference} from './preferences_sync'
+import {readPreference,syncPreference} from './preferences_sync'
 import type {Category} from './material_types'
 import type {Book,BookGroup} from './book_types'
 import {duplicateSets} from './book_extras'
@@ -47,7 +47,7 @@ export function useShelf(books:Ref<Book[]>,trashBooks:Ref<Book[]>,categories:Ref
   type Flag='pin'|'favorite'|'later'|'paused'
   const flags=ref<Record<string,Flag[]>>({})
   try{
-    const stored=JSON.parse(localStorage.getItem('learndesk.shelf.markers')||'{}')
+    const stored=readPreference('learndesk.shelf.markers')
     if(stored&&typeof stored==='object')flags.value=Object.fromEntries(Object.entries(stored).filter(([,v])=>Array.isArray(v))) as Record<string,Flag[]>
   }catch{}
   const marked=(b:Book,key:Flag)=>flags.value[b.id]?.includes(key)??false
@@ -55,9 +55,8 @@ export function useShelf(books:Ref<Book[]>,trashBooks:Ref<Book[]>,categories:Ref
     const current=flags.value[book.id]||[]
     const next={...flags.value,[book.id]:marked(book,key)?current.filter(f=>f!==key):[...current,key]}
     if(!next[book.id].length)delete next[book.id]
-    try{localStorage.setItem('learndesk.shelf.markers',JSON.stringify(next))}
+    try{syncPreference('learndesk.shelf.markers',next)}
     catch{return false}
-    syncPreference('learndesk.shelf.markers',next)
     flags.value=next;return true
   }
   const paths=computed(()=>{

@@ -1,0 +1,69 @@
+/* 书写、查阅与对照共用现有桌面主题。所有规则限定在个人问题模块内。 */
+.iq.ui {
+  --iq-serif:var(--folio-serif,"Source Han Serif SC","Noto Serif SC","Songti SC","SimSun",serif);
+  --iq-paper:var(--paper,color-mix(in srgb,var(--ui-control) 96%,#ddbd81));
+  --iq-brass:var(--copper,color-mix(in srgb,var(--ui-ink) 42%,#b58552));
+  --iq-green:var(--pine,color-mix(in srgb,var(--ui-ink) 34%,#499174));
+  --iq-tint:color-mix(in srgb,var(--ui-accent) 6%,var(--ui-control));
+  min-width:0;overflow-wrap:anywhere;color:var(--ui-ink);line-height:1.65;font:14px/1.65 var(--font-ui)
+}
+:root[data-theme="dark"] .iq.ui{--iq-paper:var(--paper,var(--ui-control));--iq-brass:var(--copper,#dbb88b);--iq-green:var(--pine,#8dccb7)}
+.ui.iq .iq-row,.ui.iq .iq-line{display:flex;align-items:center;gap:8px 14px;flex-wrap:wrap;min-width:0}
+.ui.iq .iq-line{justify-content:space-between}
+.ui.iq .iq-column{min-width:0;display:flex;flex-direction:column;gap:16px}
+.ui.iq .iq-metadata{color:var(--ui-muted);font-size:13px;line-height:1.65;font-variant-numeric:tabular-nums}
+.ui.iq .iq-ink{color:var(--ui-accent)}
+.ui.iq .iq-confirmed{color:var(--iq-green)}
+.ui.iq .iq-brass{color:var(--iq-brass)}
+.ui.iq .iq-prose{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.95;font-size:16px;text-wrap:pretty}
+.ui.iq .iq-quote{padding:4px 0 4px 16px;border-left:2px solid var(--iq-brass);margin:0;white-space:pre-wrap;line-height:1.85;overflow-wrap:anywhere}
+.ui.iq .iq-caption{font-size:13px;letter-spacing:.05em;color:var(--iq-brass);font-weight:600}
+.ui.iq .iq-subtle{color:var(--ui-muted);font-size:14px}
+.ui.iq .iq-overflow{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.ui.iq .iq-inline{display:inline;text-align:left;white-space:normal;background:none;padding:0;border:0;border-radius:0;color:var(--ui-accent);font:inherit;overflow-wrap:anywhere}
+.ui.iq .iq-inline:not(:disabled):hover{background:none;color:var(--ui-accent);text-decoration:underline;text-underline-offset:4px}
+.ui.iq .iq-divider{border:0;border-top:1px solid var(--ui-line);margin:2px 0}
+.ui.iq .iq-columns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:16px}
+.ui.iq .iq-option{display:flex;flex-direction:row;gap:8px;align-items:center;min-width:0;cursor:pointer}
+.ui.iq .iq-option input:is([type=checkbox],[type=radio]){flex:none}
+.ui.iq button{max-width:100%}
+.ui.iq :is(button,input,textarea,select):focus-visible{outline:2px solid var(--ui-accent);outline-offset:2px}
+.ui.iq :is(label,fieldset,summary){min-width:0}
+.ui.iq fieldset{border:0;padding:0;margin:0}
+.ui.iq summary{cursor:pointer;color:var(--ui-accent);font-weight:500;overflow-wrap:anywhere}
+.ui.iq details[open]>summary{margin-bottom:10px}
+.ui.iq .iq-search{display:flex;align-items:center;gap:9px;padding:0 10px;border:1px solid var(--ui-line);background:var(--ui-control);border-radius:7px;color:var(--ui-muted)}
+.ui.iq .iq-search:focus-within{border-color:var(--ui-accent)}
+.ui.iq .iq-search input{padding-inline:0;color:var(--ui-ink);background:none;box-shadow:none;outline:none;border:0}
+.ui.iq .iq-stretch{flex:1;min-width:0}
+.ui.iq .iq-controls{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.ui.iq .iq-hint{padding:13px 16px;background:var(--iq-tint);border-inline-start:2px solid var(--ui-accent);font-size:14px;line-height:1.8}
+.ui.iq.iq-dialog{position:fixed;inset:0;padding:0;margin:auto;border:1px solid var(--ui-line);border-radius:12px;width:min(570px,calc(100vw - 38px));max-width:none;max-height:min(90vh,980px);background:var(--ui-control);box-shadow:0 20px 70px #0d1e3333}
+.ui.iq.iq-dialog[open]{display:flex;flex-direction:column;overflow:hidden;animation:iq-enter .15s ease-out}
+.ui.iq.iq-dialog.iq-wide{width:min(790px,calc(100vw - 38px))}
+.ui.iq.iq-dialog::backdrop{background:rgb(15 25 38 / 33%)}
+.ui.iq.iq-dialog.iq-lesson{inset:auto clamp(16px,2.5vw,38px) clamp(18px,3.5vh,36px) auto;margin:0;width:min(440px,calc(100vw - 32px));max-height:calc(100dvh - 85px);border-radius:8px;box-shadow:0 12px 38px #111e3533}
+.ui.iq.iq-dialog.iq-lesson::backdrop{background:rgb(12 20 35 / 5%)}
+.ui.iq.iq-dialog.iq-lesson>header,.ui.iq.iq-dialog.iq-lesson>footer{background:color-mix(in srgb,var(--ui-control) 72%,var(--ui-surface));padding:10px 20px}
+.ui.iq.iq-dialog.iq-lesson>footer .primary{background:var(--brand-ink);border-color:var(--brand-ink);border-radius:5px}
+.ui.iq.iq-dialog.iq-lesson>footer .primary:hover{filter:brightness(1.12)}
+.ui.iq.iq-lesson>header h2{display:flex;align-items:center;gap:9px;font-size:15px}
+.ui.iq.iq-lesson>header h2 svg{color:var(--brand-ink);width:18px;height:18px}
+.ui.iq.iq-lesson>header button{background:transparent;border:0;min-width:30px;min-height:30px}
+.ui.iq.iq-lesson .iq-dialog-body{padding:18px 20px 21px;gap:14px}
+.ui.iq.iq-lesson fieldset textarea:focus-visible{border-color:var(--ui-accent);box-shadow:0 0 0 1px var(--ui-accent);outline:none}
+.ui.iq.iq-lesson fieldset.iq-column{gap:12px}
+.ui.iq.iq-lesson fieldset label{font-size:13px;font-weight:500;display:grid;gap:5px}
+.ui.iq.iq-lesson fieldset textarea{font-weight:400;font-size:14px;min-width:0}
+.ui.iq.iq-lesson fieldset .link{font-size:13px;padding:0}
+.ui.iq.iq-lesson>footer button{padding:6px 12px;font-size:13px}
+@media(max-height:620px){.ui.iq.iq-dialog.iq-lesson{max-height:calc(100dvh - 30px);bottom:15px}.ui.iq.iq-lesson .iq-dialog-body{padding-block:12px}}
+.ui.iq.iq-dialog>header,.ui.iq.iq-dialog>footer{flex:none;padding:17px 25px;border-bottom:1px solid var(--ui-line)}
+.ui.iq.iq-dialog>footer{border:0;border-top:1px solid var(--ui-line);justify-content:flex-end}
+.ui.iq .iq-dialog-body{min-height:0;overflow:auto;overscroll-behavior:contain;padding:22px 25px;display:flex;flex-direction:column;gap:16px}
+.ui.iq .iq-dialog-body>*{flex-shrink:0}
+.ui.iq.iq-toast{width:100%;justify-content:center;gap:12px;padding:4px 15px;background:var(--chosen);color:var(--ui-ink);border-bottom:1px solid var(--ui-line);flex-wrap:wrap}
+.ui.iq.iq-toast span{overflow-wrap:anywhere;max-width:54ch}
+@keyframes iq-enter{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:none}}
+@media(max-width:650px){.ui.iq .iq-columns{grid-template-columns:minmax(0,1fr)}.ui.iq.iq-dialog>header,.ui.iq.iq-dialog>footer,.ui.iq .iq-dialog-body{padding:15px 18px}}
+@media(prefers-reduced-motion:reduce){.ui.iq.iq-dialog[open]{animation:none}}

@@ -30,6 +30,7 @@ class Resource(Contract):
     url: str = Field(default='', max_length=4096)
     file: str = Field(default='', max_length=512)
     ref: str = Field(default='', max_length=128)
+    ref_version: str = Field(default='', pattern=r'^(?:[a-f0-9]{64})?$', exclude_if=lambda v: not v)
     text: str = Field(default='', max_length=1000000)
     page: int = Field(default=1, ge=1, le=100000)
     author: str = ''
@@ -44,8 +45,10 @@ class Resource(Contract):
             parsed = urlsplit(self.url)
             if parsed.scheme not in ('https', 'http') or not parsed.hostname or parsed.username or parsed.password:
                 raise ValueError('请输入公开的网页地址')
-        if self.ref and self.kind not in ('material', 'book'):
-            raise ValueError('只能关联资料或教材')
+        if self.ref and self.kind not in ('material', 'book', 'video', 'pdf'):
+            raise ValueError('此类型不能关联资料馆条目')
+        if self.ref_version and not (self.ref and self.kind in ('video', 'pdf')):
+            raise ValueError('只有关联的视频或 PDF 可以指定资料版本')
         if self.text and self.kind != 'text':
             raise ValueError('正文资料类型不匹配')
         return self
@@ -142,17 +145,29 @@ class CoursePackageCommit(FileSelect):
 
 
 class LessonWrite(Write):
+    active: bool = True
     course_revision: int | None = Field(default=None, ge=1)
     course_id: Key
     lesson_id: Key
     revision: int = Field(ge=0)
 
 
+class StudyPosition(Contract):
+    resource_id: str = ''
+    seconds: float = Field(default=0, ge=0, le=864000, allow_inf_nan=False)
+    handout_id: str = ''
+    page: int = Field(default=1, ge=1, le=100000)
+
+
+class DraftAnchor(StudyPosition):
+    id: Key
+
+
 class ProgressWrite(LessonWrite):
     done: bool | None = None
-    active: bool = True
     page_only: bool = False
     note_draft: str | None = Field(default=None, max_length=200000)
+    note_draft_anchor: DraftAnchor | None = None
     cursor: str = Field(default='', max_length=256)
     resource_id: str = ''
     seconds: float | None = Field(default=None, ge=0, le=864000, allow_inf_nan=False)
@@ -161,19 +176,16 @@ class ProgressWrite(LessonWrite):
     starred: bool | None = None
 
 
-class NoteWrite(LessonWrite):
+class NoteWrite(LessonWrite, StudyPosition):
     id: Key | None = None
     body: str = Field(min_length=1, max_length=200000)
-    resource_id: str = ''
-    seconds: float = Field(default=0, ge=0, le=864000, allow_inf_nan=False)
-    page: int = Field(default=1, ge=1, le=100000)
-    handout_id: str = ''
 
 
 class PracticeWrite(LessonWrite):
     question_id: str = Field(min_length=1, max_length=256)
     answer: Answer = Answer()
-    action: Literal['draft', 'submit', 'rate', 'repeat', 'review']
+    action: Literal['draft', 'submit', 'rate', 'repeat', 'review', 'hint', 'reference']
+    position: StudyPosition | None = None
     mastery: Literal['learning', 'familiar', 'mastered'] | None = None
     review: bool = False
 

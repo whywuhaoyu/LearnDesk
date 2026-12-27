@@ -52,8 +52,8 @@ class LessonLog(BaseModel):
 
 
 def _merge_extra(db, data, store):
-    from .courses import contents
-    from .lessons import _record, _write, resource_key
+    from .courses import contents, resource_key
+    from .lessons import _record, _write
     from .store import uid
 
     _check_notes(data['tables'], set())

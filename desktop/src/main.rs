@@ -169,6 +169,9 @@ async fn pick_file(kind: String) -> Result<Option<String>, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let dialog = rfd::FileDialog::new().set_title("选择本地学习资料");
         let dialog = match kind.as_str() {
+            "daily" => dialog
+                .set_title("选择每日认知拓展中的 00-每日阅读.md")
+                .add_filter("每日阅读目录", &["md"]),
             "lesson" => dialog.add_filter("课程资料", &["mp4", "webm", "m4v", "pdf", "txt", "md"]),
             "course" => dialog.add_filter("课程包", &["learncourse", "zip"]),
             "migration" => dialog.add_filter("迁移包", &["deskpack"]),
@@ -649,7 +652,7 @@ fn main() {
     let root = default_data_root();
     if !root.is_absolute() {
         rfd::MessageDialog::new()
-            .set_title("LearnDesk 数据位置无效")
+            .set_title("知习 · 数据位置无效")
             .set_description("数据目录必须为有效的绝对路径，请检查 LEARNDESK_DATA 配置。")
             .set_level(rfd::MessageLevel::Error)
             .show();
@@ -658,7 +661,7 @@ fn main() {
     let temporary = root.join("runtime").join("temp");
     if let Err(error) = fs::create_dir_all(&temporary) {
         rfd::MessageDialog::new()
-            .set_title("LearnDesk 无法写入数据目录")
+            .set_title("知习 · 无法写入数据目录")
             .set_description(format!("请检查数据目录权限与磁盘空间：{error}"))
             .set_level(rfd::MessageLevel::Error)
             .show();
@@ -668,7 +671,7 @@ fn main() {
         Ok(p) => p,
         Err(error) => {
             rfd::MessageDialog::new()
-                .set_title("LearnDesk 端口初始化失败")
+                .set_title("知习 · 端口初始化失败")
                 .set_description(error)
                 .set_level(rfd::MessageLevel::Error)
                 .show();
@@ -749,6 +752,6 @@ fn main() {
                         thread::sleep(Duration::from_millis(250));}
                 })();if let Err(error)=result{set_message(&window,&error,true)}
             });Ok(())
-        }).build(tauri::generate_context!()).expect("无法打开 LearnDesk 桌面窗口");
+        }).build(tauri::generate_context!()).expect("无法打开知习的桌面窗口");
     app.run(|_, _| {});
 }

@@ -31,6 +31,34 @@ def check(stage: Path, data: Path):
         with HTTP.open(request, timeout=8) as resp:
             return json.load(resp)
 
+    def prepare_daily(folder):
+        # 复用测试样文，走发行包随附的写作交接命令。与用户的文章目录、反馈设置无关。
+        sys.path[:0] = [str(ROOT / 'tests'), str(ROOT / 'backend')]
+        try:
+            from test_daily import DAY, create_example, example_pack
+        finally:
+            del sys.path[:2]
+        source = data / 'daily-example'
+        create_example(source)
+        boot = query('/api/bootstrap')
+        if Path(boot['data_root']).resolve() != folder or query('/api/daily')['source']:
+            raise RuntimeError('服务未连接当前新建的示例目录')
+        query('/api/daily/source', dict(generation=boot['generation'], source=str(source), feedback=False))
+
+        def command(action, payload=None):
+            args = [str(service), 'daily', action, '--data', str(folder), '--archive', str(source),
+                    '--date', DAY, '--issue', '001']
+            result = subprocess.run(args, input=json.dumps(payload).encode() if payload else b'',
+                                    stdout=subprocess.PIPE, check=True, timeout=30, creationflags=subprocess.CREATE_NO_WINDOW)
+            return json.loads(result.stdout)
+
+        doc = command('inspect')
+        assert doc['questions'] == 3 and not doc['ready']
+        pack = dict(example_pack(doc), recall='站在四楼走到六楼，数的是哪些间隔？')
+        published = command('publish', pack)
+        assert published['ready'] and published == command('inspect')
+        assert command('sync') == {'feedback': 'off'}
+
     def launch(folder, demo=False):
         if demo:
             subprocess.run([sys.executable, str(ROOT / 'scripts/demo.py'), str(folder)], check=True,
@@ -61,6 +89,7 @@ def check(stage: Path, data: Path):
                 if module.headers.get_content_type() != 'text/javascript' or module.read() != workers[0].read_bytes():
                     raise RuntimeError('阅读模块响应类型或文件内容不正确')
             if demo:
+                prepare_daily(folder)
                 subprocess.run(['node', str(ROOT / 'frontend/tests/desktop.cjs'), origin],
                                timeout=180, check=True)
             else:
